@@ -27,6 +27,10 @@ class ChatAgent(BaseAgent):
     (no tool needed).
     """
 
+    # Uses the belief-store memory tool (writes semantic memory) — opt in
+    # explicitly to the write-capable tool guard.
+    ALLOW_WRITE_TOOLS = True
+
     def __init__(self) -> None:
         from services.query.executor import query_executor
         from services.datasets.faiss_vector_service import faiss_vector_service

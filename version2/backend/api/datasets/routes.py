@@ -1631,6 +1631,58 @@ async def apply_all_cleaning(
     }
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# Analysis-Ready Summary — profile facts + quality delta + semantic roles +
+# manifest decisions (receipts) + replay recipe in one artifact
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+@router.get("/{dataset_id}/analysis-ready")
+@limiter.limit(RateLimits.DATASET_GET)
+async def get_analysis_ready_summary(
+    request: Request,
+    dataset_id: str,
+    include_raw_baseline: bool = Query(True),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Assemble the analysis-ready artifact for a dataset:
+
+      - profile_facts:  current statistical profile per column
+      - quality:        current quality + before/after delta vs. a baseline
+                        (stored first-processing snapshot, or the original
+                        uploaded file when one is available)
+      - semantic:       per-column roles, domain info, governed metric
+                        definitions, hierarchy assumptions
+      - decisions:      cleaning manifest review state (the "receipts")
+      - recipe:         replayable manifest export
+      - readiness:      quick judgement for the UI
+
+    Returns 404 when the dataset is missing and 409 while processing is
+    still running. Section failures degrade to status/reason entries instead
+    of failing the whole artifact.
+    """
+    from services.datasets.analysis_ready import build_analysis_ready_summary
+
+    dataset = await enhanced_dataset_service.get_dataset(dataset_id, current_user["id"])
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+
+    try:
+        summary = await build_analysis_ready_summary(
+            dataset_id=dataset_id,
+            user_id=current_user["id"],
+            workspace_id=current_user.get("workspace_id", current_user["id"]),
+            include_raw_baseline=include_raw_baseline,
+        )
+    except ValueError as e:
+        message = str(e)
+        if "processing" in message:
+            raise HTTPException(status_code=409, detail=message)
+        raise HTTPException(status_code=404, detail=message)
+    return summary
+
+
 # ─── Chat Message Processing (REST fallback for when WebSocket is unavailable) ───
 
 

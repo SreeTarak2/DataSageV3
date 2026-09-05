@@ -23,6 +23,12 @@ from agents.resilience.correlation import get_correlation_id, set_correlation_id
 from agents.resilience.token_budget import get_run_budget, return_run_budget
 from agents.telemetry import tracer
 from core.config import settings
+from prompts.react import (
+    get_first_turn_planner_prompt,
+    get_narrative_synthesis_prompt,
+    get_reasoning_prompt,
+)
+from services.agent_trace import trace_service
 from services.audit import audit_service
 from services.cache.response_cache import response_cache
 from services.prompt_injection_guard import sanitize_and_validate
@@ -78,8 +84,15 @@ class BaseAgent(ABC):
 
     MAX_ITERATIONS = 5
 
+    # Read-only-by-default enforcement: tools registered as write-capable
+    # (e.g. the belief-store memory tool) can only be called by agents that
+    # explicitly opt in. See MultiAgentToolRegistry.is_write_tool().
+    ALLOW_WRITE_TOOLS = False
+
     def __init__(self, tools: dict[str, Any]) -> None:
         self._tools = tools
+        # Collected per run for the persisted trace (model role, latency, ...)
+        self._llm_meta: list[dict[str, Any]] = []
         logger.debug(f"{self.__class__.__name__} initialized with tools: {list(tools.keys())}")
 
     def _tool_names(self) -> list[str]:
@@ -122,8 +135,64 @@ class BaseAgent(ABC):
                 error=error,
                 tools_used=tools_used,
                 iterations=iterations,
+                prompt_version=settings.PROMPT_VERSION,
+                engine_version=settings.AGENT_CONFIG_VERSION,
             )
         )
+
+    def _record_trace(
+        self,
+        *,
+        agent_type: str,
+        user_id: str,
+        dataset_id: str,
+        query: str,
+        status: str,
+        duration_ms: float,
+        error: str | None = None,
+        tools_used: list[str] | None = None,
+        iterations: int = 0,
+        observations: list[dict[str, Any]] | None = None,
+        correlation_id: str = "",
+    ) -> None:
+        """
+        Fire-and-forget persistence of the full run trace.
+
+        Includes tool I/O (observations), per-LLM-call metadata, and the
+        prompt/engine versions in effect. Never raises.
+        """
+        try:
+            asyncio.ensure_future(
+                trace_service.log_run(
+                    agent_type=agent_type,
+                    user_id=user_id,
+                    dataset_id=dataset_id,
+                    query=query,
+                    status=status,
+                    duration_ms=duration_ms,
+                    error=error,
+                    tools_used=tools_used,
+                    iterations=iterations,
+                    observations=observations,
+                    llm_calls=self._llm_meta,
+                    correlation_id=correlation_id,
+                    prompt_version=settings.PROMPT_VERSION,
+                    engine_version=settings.AGENT_CONFIG_VERSION,
+                )
+            )
+        except Exception as e:
+            logger.warning("Failed to schedule agent trace: %s", e)
+
+    def _tool_is_write(self, tool_name: str) -> bool:
+        """
+        Fail-closed capability check for the read-only default.
+
+        Only tools registered with ``read_only=True`` are safe to call without
+        explicit write permission; unknown tools are treated as writable.
+        """
+        from agents.multi.registry import MultiAgentToolRegistry
+
+        return MultiAgentToolRegistry.is_write_tool(tool_name)
 
     async def run(
         self,
@@ -141,6 +210,16 @@ class BaseAgent(ABC):
                 self.__class__.__name__,
                 reason,
             )
+            self._record_trace(
+                agent_type=self.__class__.__name__,
+                user_id=user_id,
+                dataset_id=dataset_id,
+                query=query,
+                status="rejected",
+                duration_ms=0.0,
+                error=reason,
+                correlation_id="",
+            )
             return {
                 "response": f"Query rejected: {reason}",
                 "error": reason,
@@ -150,6 +229,7 @@ class BaseAgent(ABC):
             }
         query = clean_query
 
+        self._llm_meta = []
         cid = set_correlation_id()
         self._budget = get_run_budget(self.__class__.__name__)
         _run_start = time.monotonic()
@@ -170,6 +250,16 @@ class BaseAgent(ABC):
                 "rejected",
                 time.monotonic() - _run_start,
                 error="concurrency limit reached",
+            )
+            self._record_trace(
+                agent_type=self.__class__.__name__,
+                user_id=user_id,
+                dataset_id=dataset_id,
+                query=query,
+                status="rejected",
+                duration_ms=(time.monotonic() - _run_start) * 1000,
+                error="concurrency limit reached",
+                correlation_id=cid,
             )
             return {
                 "response": "System is busy. Please try again shortly.",
@@ -222,6 +312,16 @@ class BaseAgent(ABC):
                     _duration,
                     error=f"timed out after {run_timeout}s",
                 )
+                self._record_trace(
+                    agent_type=self.__class__.__name__,
+                    user_id=user_id,
+                    dataset_id=dataset_id,
+                    query=query,
+                    status="timeout",
+                    duration_ms=_duration * 1000,
+                    error=f"timed out after {run_timeout}s",
+                    correlation_id=cid,
+                )
                 return {
                     "response": "The request took too long and was cancelled. Try a simpler query.",
                     "error": f"agent run timed out after {run_timeout}s",
@@ -267,6 +367,18 @@ class BaseAgent(ABC):
                 tools_used=_tools,
                 iterations=len(observations),
             )
+            self._record_trace(
+                agent_type=self.__class__.__name__,
+                user_id=user_id,
+                dataset_id=dataset_id,
+                query=query,
+                status="success",
+                duration_ms=_duration * 1000,
+                tools_used=_tools,
+                iterations=len(observations),
+                observations=[o.model_dump() for o in observations],
+                correlation_id=cid,
+            )
 
             return {
                 "response": final_answer,
@@ -292,12 +404,37 @@ class BaseAgent(ABC):
                 self.__class__.__name__,
                 reason,
             )
+            self._record_trace(
+                agent_type=self.__class__.__name__,
+                user_id=user_id,
+                dataset_id=dataset_id,
+                query=query,
+                status="rejected",
+                duration_ms=0.0,
+                error=reason,
+                correlation_id="",
+            )
             yield {"type": "error", "content": f"Query rejected: {reason}"}
             return
         query = clean_query
 
+        self._llm_meta = []
         cid = set_correlation_id()
         self._budget = get_run_budget(self.__class__.__name__)
+        _stream_start = time.monotonic()
+
+        def _trace(status: str, error: str | None = None, **extra):
+            self._record_trace(
+                agent_type=self.__class__.__name__,
+                user_id=user_id,
+                dataset_id=dataset_id,
+                query=query,
+                status=status,
+                duration_ms=(time.monotonic() - _stream_start) * 1000,
+                error=error,
+                correlation_id=cid,
+                **extra,
+            )
 
         # ── Enforce concurrency limit ──────────────────────────────
         _stream_acquired = await agent_concurrency_limiter.try_acquire(self.__class__.__name__)
@@ -307,6 +444,7 @@ class BaseAgent(ABC):
                 self.__class__.__name__,
                 cid[:8],
             )
+            _trace("rejected", error="concurrency limit reached")
             yield {"type": "error", "content": "System is busy. Please try again shortly."}
             return
 
@@ -350,6 +488,7 @@ class BaseAgent(ABC):
                             i + 1,
                             cid[:8],
                         )
+                        _trace("error", error="reasoning timed out")
                         yield {"type": "error", "content": "Reasoning timed out."}
                         return
                     except Exception as e:
@@ -357,6 +496,7 @@ class BaseAgent(ABC):
                             f"[{self.__class__.__name__} stream] _reason failed: {e}",
                             exc_info=True,
                         )
+                        _trace("error", error=f"reasoning failed: {e}")
                         yield {"type": "error", "content": "Reasoning failed."}
                         return
 
@@ -373,6 +513,7 @@ class BaseAgent(ABC):
                             i + 1,
                             cid[:8],
                         )
+                        _trace("error", error="tool execution timed out")
                         yield {"type": "error", "content": "Tool execution timed out."}
                         return
                     observations.append(obs)
@@ -385,6 +526,12 @@ class BaseAgent(ABC):
                 async for event in self._synthesize_streaming(query, observations, context):
                     yield event
 
+                _trace(
+                    "success",
+                    tools_used=[o.tool for o in observations if o.success],
+                    iterations=len(observations),
+                    observations=[o.model_dump() for o in observations],
+                )
                 yield {
                     "type": "done",
                     "trace": {
@@ -425,16 +572,10 @@ class BaseAgent(ABC):
             tool_list_str = ", ".join(selected_tools)
 
             if not observations:
-                prompt = (
-                    "You are a planning model for a ReAct data agent.\n\n"
-                    f"User question:\n{context.query}\n\n"
-                    f"Dataset schema:\n{schema_ctx}\n\n"
-                    f"Task: choose the minimal set of tools needed for the first step.\n"
-                    f"Available tools: {tool_list_str}.\n"
-                    "Return ONLY valid JSON in this format:\n"
-                    '{"tools": ["<tool_name>"], "reason": "short explanation"}\n\n'
-                    "Rules:\n"
-                    "- Return an empty tools array if the question is unanswerable from data."
+                prompt = get_first_turn_planner_prompt(
+                    question=context.query,
+                    schema=schema_ctx,
+                    tools=selected_tools,
                 )
                 try:
                     response = await self._llm_call(
@@ -470,14 +611,11 @@ class BaseAgent(ABC):
 
             observation_summary = self._build_observation_summary(observations)
 
-            prompt = (
-                "You are a reasoning model for a ReAct data agent.\n\n"
-                f"User question:\n{context.query}\n\n"
-                f"Dataset schema:\n{schema_ctx}\n\n"
-                f"Observations so far:\n{observation_summary}\n\n"
-                f"Task: decide the next single tool to call, or DONE if enough evidence exists.\n"
-                f"Available tools: {tool_list_str}, DONE.\n"
-                "Return ONLY one token.\n"
+            prompt = get_reasoning_prompt(
+                question=context.query,
+                schema=schema_ctx,
+                observation_summary=observation_summary,
+                tools=selected_tools,
             )
 
             try:
@@ -531,6 +669,34 @@ class BaseAgent(ABC):
                         error=f"circuit breaker open for {tool_name}",
                         result={},
                         reasoning_summary=f"Tool '{tool_name}' unavailable (circuit breaker open)",
+                    )
+
+                # ── Read-only enforcement (fail closed) ─────────────
+                # Write-capable tools require explicit opt-in via
+                # ALLOW_WRITE_TOOLS; unknown tools are treated as writable.
+                if self._tool_is_write(tool_name) and not self.ALLOW_WRITE_TOOLS:
+                    logger.warning(
+                        "[ACT] %s/%s blocked: write tool without permission",
+                        self.__class__.__name__,
+                        tool_name,
+                    )
+                    self._record_audit(
+                        context.user_id,
+                        self.__class__.__name__,
+                        context.dataset_id,
+                        context.query,
+                        "blocked",
+                        0.0,
+                        error=f"write tool '{tool_name}' blocked (agent lacks write permission)",
+                        tools_used=[tool_name],
+                    )
+                    return ToolResult(
+                        tool=tool_name,
+                        success=False,
+                        timestamp=timestamp,
+                        error=f"write tool '{tool_name}' blocked: agent lacks write permission",
+                        result={},
+                        reasoning_summary=f"Tool '{tool_name}' is a write tool and this agent is read-only",
                     )
 
                 tool = self._tools.get(tool_name)
@@ -607,12 +773,7 @@ class BaseAgent(ABC):
                 return "No data available to answer your question."
 
             snippets = self._build_synthesis_snippets(observations)
-            prompt = (
-                f"You are a narrative assistant. The user asked: {query}\n\n"
-                "Below are concise reasoning snippets and brief results from the agent's tools:\n"
-                + "\n".join(snippets)
-                + "\n\nProvide a concise, human-facing summary of findings."
-            )
+            prompt = get_narrative_synthesis_prompt(query, snippets)
 
             try:
                 resp = await self._llm_call(
@@ -637,12 +798,7 @@ class BaseAgent(ABC):
             return
 
         snippets = self._build_synthesis_snippets(observations)
-        prompt = (
-            f"You are a narrative assistant. The user asked: {query}\n\n"
-            "Below are concise reasoning snippets and brief results from the agent's tools:\n"
-            + "\n".join(snippets)
-            + "\n\nProvide a concise, human-facing summary of findings."
-        )
+        prompt = get_narrative_synthesis_prompt(query, snippets)
 
         full = ""
 
@@ -730,12 +886,24 @@ class BaseAgent(ABC):
                     timeout=settings.AGENT_LLM_TIMEOUT,
                 )
 
+            _llm_t0 = time.monotonic()
             result = await retry_async(_do_call, attempts=2, base_delay=1.0)
+            _llm_latency_ms = (time.monotonic() - _llm_t0) * 1000
 
             if budget and isinstance(result, dict) and "error" not in result:
                 budget.deduct(tokens=max_tokens, cost_cents=0.01)
             elif budget:
                 budget.deduct(tokens=max_tokens // 2, cost_cents=0.005)
+
+            self._llm_meta.append(
+                {
+                    "model_role": model_role,
+                    "model_name": self._resolve_model_name(model_role),
+                    "success": not (isinstance(result, dict) and result.get("error")),
+                    "latency_ms": round(_llm_latency_ms, 2),
+                    "max_tokens": max_tokens,
+                }
+            )
 
             # ── Store in cache on success ─────────────────────────────
             if dataset_id and model_role in ("narrative_story", "complex_analysis"):
@@ -760,14 +928,43 @@ class BaseAgent(ABC):
         from agents.resilience.correlation import get_correlation_id
         from llm.router import llm_router
 
-        async for chunk in llm_router.call_streaming(
-            prompt=prompt,
-            model_role=model_role,
-            is_conversational=False,
-            user_id=user_id,
-            correlation_id=get_correlation_id(),
-        ):
-            yield chunk
+        _llm_t0 = time.monotonic()
+        _chunk_count = 0
+        _stream_error: str | None = None
+        try:
+            async for chunk in llm_router.call_streaming(
+                prompt=prompt,
+                model_role=model_role,
+                is_conversational=False,
+                user_id=user_id,
+                correlation_id=get_correlation_id(),
+            ):
+                if chunk.get("type") == "token":
+                    _chunk_count += 1
+                elif chunk.get("type") == "error":
+                    _stream_error = chunk.get("content", "") or "stream error"
+                yield chunk
+        finally:
+            self._llm_meta.append(
+                {
+                    "model_role": model_role,
+                    "model_name": self._resolve_model_name(model_role),
+                    "success": _stream_error is None,
+                    "latency_ms": round((time.monotonic() - _llm_t0) * 1000, 2),
+                    "chunks": _chunk_count,
+                    "error": _stream_error,
+                }
+            )
+
+    def _resolve_model_name(self, model_role: str) -> str:
+        """Best-effort resolution of the configured model for a role."""
+        try:
+            from llm.router import llm_router
+
+            cfg = llm_router.get_model_for_role(model_role)
+            return str(cfg.get("name", ""))
+        except Exception:
+            return ""
 
     def _build_observation_summary(self, observations: list[ToolResult], max_items: int = 5) -> str:
         if not observations:

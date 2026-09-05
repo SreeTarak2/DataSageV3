@@ -44,6 +44,10 @@ class AnalystAgent(BaseAgent):
 
     MAX_ITERATIONS = 6
 
+    # Uses the belief-store memory tool (writes semantic memory) — opt in
+    # explicitly to the write-capable tool guard.
+    ALLOW_WRITE_TOOLS = True
+
     def _select_tools(self) -> list[str]:
         return ["profiler", "stats_engine", "kpi_strategy", "rag", "memory"]
 
@@ -121,6 +125,24 @@ class AnalystAgent(BaseAgent):
                     error=f"circuit breaker open for {tool_name}",
                     result={},
                     reasoning_summary=f"Tool '{tool_name}' unavailable (circuit breaker open)",
+                )
+
+            # ── Read-only enforcement (fail closed) ──────────────
+            # Write-capable tools require explicit opt-in via
+            # ALLOW_WRITE_TOOLS; unknown tools are treated as writable.
+            if self._tool_is_write(tool_name) and not self.ALLOW_WRITE_TOOLS:
+                logger.warning(
+                    "[ACT] %s/%s blocked: write tool without permission",
+                    self.__class__.__name__,
+                    tool_name,
+                )
+                return ToolResult(
+                    tool=tool_name,
+                    success=False,
+                    timestamp=timestamp,
+                    error=f"write tool '{tool_name}' blocked: agent lacks write permission",
+                    result={},
+                    reasoning_summary=f"Tool '{tool_name}' is a write tool and this agent is read-only",
                 )
 
             # Check if this tool has a dedicated handler — if so, call it

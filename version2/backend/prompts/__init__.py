@@ -14,6 +14,8 @@ Modules:
   narrative.py    → 3-stage narrative pipeline
   guards.py       → Off-topic detection
   output_format.py → JSON/markdown formatting rules
+  react.py        → ReAct agent prompts (planner, reasoning, synthesis)
+  version.py      → PROMPT_VERSION, per-version changelog, prompt registry
 
 Utility (legacy, kept in place):
   token_budget.py     → Token counting and context window management
@@ -62,6 +64,18 @@ from prompts.narrative import (
 from prompts.output_format import (
     COMPLEXITY_HINTS,
     CONVERSATIONAL_SYSTEM_PROMPT,
+)
+from prompts.react import (
+    get_first_turn_planner_prompt,
+    get_narrative_synthesis_prompt,
+    get_reasoning_prompt,
+)
+from prompts.version import (
+    PROMPT_CHANGELOG,
+    PROMPT_REGISTRY,
+    PROMPT_VERSION,
+    get_prompt_version,
+    validate_prompt_versions,
 )
 from prompts.sql import (
     REWRITE_SYSTEM_PROMPT,
@@ -146,4 +160,14 @@ __all__ = [
     # output_format
     "COMPLEXITY_HINTS",
     "CONVERSATIONAL_SYSTEM_PROMPT",
+    # react
+    "get_first_turn_planner_prompt",
+    "get_reasoning_prompt",
+    "get_narrative_synthesis_prompt",
+    # version
+    "PROMPT_VERSION",
+    "PROMPT_CHANGELOG",
+    "PROMPT_REGISTRY",
+    "get_prompt_version",
+    "validate_prompt_versions",
 ]

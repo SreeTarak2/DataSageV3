@@ -282,6 +282,16 @@ async def create_indexes():
         )
 
         # ============================================================
+        # Agent Traces Collection (full run traces for RCA)
+        # ============================================================
+        await db.database.agent_traces.create_index(
+            [("correlation_id", 1)], name="idx_agent_traces_correlation"
+        )
+        await db.database.agent_traces.create_index(
+            [("agent_type", 1), ("timestamp", -1)], name="idx_agent_traces_type_recent"
+        )
+
+        # ============================================================
         # Workspaces Collection
         # ============================================================
         await db.database.workspaces.create_index("owner_id")

@@ -117,6 +117,28 @@ async def _run_agent(
         "user_id": ctx.user_id[:8] if ctx.user_id else None,
     }
 
+    def _trace(status: str, error: str | None = None) -> None:
+        """Fire-and-forget pipeline trace. Never raises."""
+        try:
+            from core.config import settings
+            from services.agent_trace import trace_service
+
+            asyncio.ensure_future(
+                trace_service.log_run(
+                    agent_type=f"pipeline:{name}",
+                    user_id=ctx.user_id,
+                    dataset_id=ctx.dataset_id,
+                    query="pipeline run",
+                    status=status,
+                    duration_ms=(time.monotonic() - t0) * 1000,
+                    error=error,
+                    prompt_version=settings.PROMPT_VERSION,
+                    engine_version=settings.AGENT_CONFIG_VERSION,
+                )
+            )
+        except Exception as e:
+            logger.warning("Failed to schedule pipeline trace: %s", e)
+
     with tracer.start_as_current_span(f"pipeline.agent.{name}", attributes=span_attrs):
         t0 = time.monotonic()
         try:
@@ -124,6 +146,7 @@ async def _run_agent(
                 logger.warning("[%s] Pipeline budget exhausted — skipping", name)
                 ctx.errors.append(f"{name}: budget exhausted")
                 ctx.partial_failure = True
+                _trace("skipped", error="budget exhausted")
                 return ctx, "Budget exhausted"
 
             result = await asyncio.wait_for(fn(ctx), timeout=timeout)
@@ -131,16 +154,19 @@ async def _run_agent(
                 ctx = result
             ctx.timings[name] = time.monotonic() - t0
             return_run_budget(agent_class)
+            _trace("success")
             return ctx, None
         except TimeoutError:
             logger.error(f"[{name}] timed out after {timeout:.0f}s")
             ctx.errors.append(f"{name}: Timed out after {timeout:.0f}s")
             ctx.partial_failure = True
             return_run_budget(agent_class)
+            _trace("error", error=f"Timed out after {timeout:.0f}s")
             return ctx, f"Timed out after {timeout:.0f}s"
         except Exception as e:
             logger.error(f"[{name}] failed: {e}", exc_info=True)
             ctx.errors.append(f"{name}: {e}")
             ctx.partial_failure = True
             return_run_budget(agent_class)
+            _trace("error", error=str(e))
             return ctx, str(e)

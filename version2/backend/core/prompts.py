@@ -1,5 +1,9 @@
 """
-prompts.py — Final Production Version (December 13, 2025)
+prompts.py — Prompt factory for Signal (versioned, see prompts/version.py)
+
+The prompts built here are registered in prompts/version.py (PROMPT_REGISTRY,
+keys ``core.*``). Last content change: ``2025.12.13``; the currently shipped
+set is ``settings.PROMPT_VERSION``. Bump discipline lives in prompts/version.py.
 
 Fully token-optimized, unbreakable prompt factory for Signal.
 - Smart context: tiny for casual chat, rich only when needed

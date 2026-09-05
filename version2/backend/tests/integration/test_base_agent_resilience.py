@@ -26,27 +26,35 @@ class TestBaseAgentResilience:
         mock_budget = MagicMock()
         mock_budget.can_proceed.return_value = True
 
+        mock_trace = MagicMock()
+        mock_trace.log_run = AsyncMock()
+
         with patch("agents.base_agent.sanitize_and_validate", mock_sanitize):
             with patch("agents.base_agent.get_run_budget", return_value=mock_budget):
                 with patch("agents.base_agent.response_cache.get", return_value=None):
                     with patch("agents.base_agent.BreakerRegistry.get") as mock_breaker_get:
-                        mock_breaker = MagicMock()
-                        mock_breaker.is_allowed.return_value = True
-                        mock_breaker_get.return_value = mock_breaker
+                        with patch("agents.base_agent.trace_service", mock_trace):
+                            mock_breaker = MagicMock()
+                            mock_breaker.is_allowed.return_value = True
+                            mock_breaker_get.return_value = mock_breaker
 
-                        agent = _TestAgent(tools={})
-                        with patch.object(agent, "_run_loop", new=AsyncMock(return_value=[])):
-                            result = await agent.run("test query", "d1", "u1")
-                            assert result.get("response") == "final response"
+                            agent = _TestAgent(tools={})
+                            with patch.object(agent, "_run_loop", new=AsyncMock(return_value=[])):
+                                result = await agent.run("test query", "d1", "u1")
+                                assert result.get("response") == "final response"
 
     @pytest.mark.asyncio
     async def test_rejected_query_halts_pipeline(self):
+        mock_trace = MagicMock()
+        mock_trace.log_run = AsyncMock()
+
         with patch(
             "agents.base_agent.sanitize_and_validate", return_value=(False, "bad injection", "")
         ):
-            agent = _TestAgent(tools={})
-            result = await agent.run("bad", "d1", "u1")
-            assert "rejected" in result.get("response", "").lower()
+            with patch("agents.base_agent.trace_service", mock_trace):
+                agent = _TestAgent(tools={})
+                result = await agent.run("bad", "d1", "u1")
+                assert "rejected" in result.get("response", "").lower()
 
     @pytest.mark.asyncio
     async def test_budget_exhaustion_stops_llm_calls(self):

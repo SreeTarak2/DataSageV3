@@ -224,6 +224,8 @@ class AuditService:
         error: Optional[str] = None,
         tools_used: Optional[list[str]] = None,
         iterations: int = 0,
+        prompt_version: Optional[str] = None,
+        engine_version: Optional[str] = None,
     ) -> str:
         """Log an agent execution for audit and compliance."""
         try:
@@ -244,6 +246,8 @@ class AuditService:
                 "metadata": {
                     "hour_of_day": datetime.now(timezone.utc).replace(tzinfo=None).hour,
                     "day_of_week": datetime.now(timezone.utc).replace(tzinfo=None).weekday(),
+                    "prompt_version": prompt_version,
+                    "engine_version": engine_version,
                 },
             }
             result = await self.db.agent_audit_log.insert_one(entry)

@@ -56,6 +56,14 @@ class Settings:
     AGENT_CONCURRENCY_MAX: int = int(os.getenv("AGENT_CONCURRENCY_MAX", "3"))
 
     # -------------------------------------------------------------------------
+    # Agent / Prompt Versioning
+    # -------------------------------------------------------------------------
+    # Bump when prompts or agent configs change so traces and audit records can
+    # be correlated to the exact artifact versions that produced them.
+    PROMPT_VERSION: str = os.getenv("PROMPT_VERSION", "2026.09.1")
+    AGENT_CONFIG_VERSION: str = os.getenv("AGENT_CONFIG_VERSION", "1.0.0")
+
+    # -------------------------------------------------------------------------
     # OpenRouter Models — Updated March 2026
     # Strategy: Free for chat (openrouter/free), paid Gemini 2.5 Flash Lite for
     # reliability, DeepSeek V3.2 for complex reasoning tasks.

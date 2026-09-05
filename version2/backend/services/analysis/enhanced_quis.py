@@ -440,7 +440,7 @@ class VectorizedSubspaceEngine:
     All insights maintain the exact same QUISInsight output format.
     """
     
-    def __init__(self, beam_width: int = 10, max_depth: int = 2, min_samples: int = 15):
+    def __init__(self, beam_width: int = 10, max_depth: int = 2, min_samples: int = 30):
         self.beam_width = beam_width
         self.max_depth = max_depth
         self.min_samples = min_samples
