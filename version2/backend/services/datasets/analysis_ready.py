@@ -421,9 +421,14 @@ async def build_analysis_ready_summary(
     ``{"status": "error", "reason": …}`` entries.
     """
     from db.database import get_database
+    from db.tenant_guard import tenant_scope_query
 
     db = get_database()
-    doc = await db.uploads.find_one({"_id": dataset_id, "user_id": user_id})
+    # Workspace-scoped read — the caller already supplies the tenant, so pin
+    # it rather than falling back to a bare _id+user_id lookup.
+    doc = await db.uploads.find_one(
+        tenant_scope_query("uploads", {"_id": dataset_id}, workspace_id, user_id)
+    )
     if not doc:
         raise ValueError("Dataset not found")
 

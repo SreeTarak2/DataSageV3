@@ -191,7 +191,7 @@ class ChatAgent(BaseAgent):
         self, query: str, observations: list[Observation], context: ReActContext
     ) -> str:
         if not observations:
-            return "No data available to answer your question."
+            return ("I ran the analysis tools but got no data back for that question. Try rephrasing with a specific column, for example: \"average stress_score by country\".")
         snippets = self._build_synthesis_snippets(observations)
         return " | ".join(snippets)
 

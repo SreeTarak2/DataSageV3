@@ -4,7 +4,7 @@ from datetime import datetime
 
 
 class _Config:
-    orm_mode = True
+    from_attributes = True
     extra = "forbid"
     arbitrary_types_allowed = True
 

@@ -30,6 +30,7 @@ const Connectors = lazyWithRetry(() => import("./pages/ConnectorsPage.jsx"), "co
 const ConnectorSetup = lazyWithRetry(() => import("./pages/ConnectorSetupPage.jsx"), "connector-setup");
 const DataBriefing = lazyWithRetry(() => import("./pages/DataBriefing.jsx"), "data-briefing");
 const SqlEditorPage = lazyWithRetry(() => import("./pages/sql/SqlEditorPage.jsx"), "sql");
+const SharePage = lazyWithRetry(() => import("./pages/SharePage.jsx"), "share");
 
 // Loading fallback component
 const PageLoader = () => (
@@ -70,6 +71,7 @@ function App() {
             <Route path="/docs" element={<Docs />} />
             <Route path="/blog" element={<Blog />} />
             <Route path="/demo" element={<Demo />} />
+            <Route path="/share/:token" element={<SharePage />} />
             {/* Protected Routes */}
             <Route
               path="/app"
@@ -90,6 +92,7 @@ function App() {
               <Route path="playground" element={<Playground />} />
               <Route path="projects" element={<Projects />} />
               <Route path="projects/:projectId" element={<ProjectNotebook />} />
+              <Route path="projects/:projectId/sql" element={<SqlEditorPage />} />
               <Route path="sql" element={<SqlEditorPage />} />
             </Route>
 

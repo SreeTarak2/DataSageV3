@@ -1,6 +1,53 @@
 import React, { useRef, useState, useEffect, useCallback, forwardRef } from 'react';
-import { ArrowUp, Mic, Square, Plus, X } from 'lucide-react';
+import { ArrowUp, Mic, Square, Plus, X, ChevronDown, Check, Cpu, KeyRound } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import OpenAI from '@lobehub/icons/es/OpenAI';
+import Anthropic from '@lobehub/icons/es/Anthropic';
+import DeepSeek from '@lobehub/icons/es/DeepSeek';
+import Gemini from '@lobehub/icons/es/Gemini';
+import Mistral from '@lobehub/icons/es/Mistral';
+import Zhipu from '@lobehub/icons/es/Zhipu';
+import { keysAPI } from '@/services/api';
 import { cn } from '@/lib/utils';
+
+const PROVIDER_META = {
+  openai: { label: 'OpenAI', Icon: OpenAI },
+  anthropic: { label: 'Anthropic', Icon: Anthropic },
+  deepseek: { label: 'DeepSeek', Icon: DeepSeek },
+  google: { label: 'Google', Icon: Gemini },
+  mistral: { label: 'Mistral', Icon: Mistral },
+  glm: { label: 'GLM (Z.ai)', Icon: Zhipu },
+};
+
+const EFFORT_API_MAP = {
+  Low: 'low',
+  Medium: 'medium',
+  'Max Effort': 'high',
+};
+
+const MODEL_STORAGE_KEY = 'signal-chat-model';
+const EFFORT_STORAGE_KEY = 'signal-chat-effort';
+
+function readStoredModel() {
+  try {
+    const raw = localStorage.getItem(MODEL_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.provider === 'string' && typeof parsed.model === 'string') {
+      return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function formatModelShortName(modelId) {
+  if (!modelId) return 'Auto';
+  // Strip provider prefix like "openai/gpt-4o" -> "gpt-4o"
+  const parts = String(modelId).split('/');
+  return parts[parts.length - 1];
+}
 
 /* ─── Icons ─── */
 function DynamicBarsIcon({ level }) {
@@ -154,8 +201,21 @@ const ChatInput = forwardRef(({
   const efforts = _efforts || ['Low', 'Medium', 'Max Effort'];
   const isLoading = _isLoading || false;
 
+  const navigate = useNavigate();
   const [localValue, setLocalValue] = useState(defaultValue);
-  const [effortIndex, setEffortIndex] = useState(1);
+  const [effortIndex, setEffortIndex] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem(EFFORT_STORAGE_KEY));
+      if (!Number.isNaN(saved) && saved >= 0 && saved < efforts.length) return saved;
+    } catch {
+      // ignore
+    }
+    return 1;
+  });
+  const [byokKeys, setByokKeys] = useState([]);
+  const [selectedModel, setSelectedModel] = useState(readStoredModel);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [loadingKeys, setLoadingKeys] = useState(false);
   const [attachments, setAttachments] = useState([]);
   const [activeAttachment, setActiveAttachment] = useState(null);
   const [isRecording, setIsRecording] = useState(false);
@@ -170,6 +230,7 @@ const ChatInput = forwardRef(({
 
   const inputRef = useRef(null);
   const containerRef = useRef(null);
+  const modelMenuRef = useRef(null);
   const topFadeRef = useRef(null);
   const bottomFadeRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -183,6 +244,79 @@ const ChatInput = forwardRef(({
   const suppressSyncRef = useRef(false);
 
   useEffect(() => { valueRef.current = value; }, [value]);
+
+  // Persist effort level
+  useEffect(() => {
+    try {
+      localStorage.setItem(EFFORT_STORAGE_KEY, String(effortIndex));
+    } catch {
+      // ignore
+    }
+  }, [effortIndex]);
+
+  // Fetch user's active BYOK keys & selected models
+  const loadByokKeys = useCallback(async () => {
+    setLoadingKeys(true);
+    try {
+      const res = await keysAPI.listKeys();
+      const rawKeys = res.data?.keys || [];
+      const activeKeys = rawKeys.filter(
+        k => k.is_active !== false && Array.isArray(k.selected_models) && k.selected_models.length > 0
+      );
+      setByokKeys(activeKeys);
+
+      // If persisted selection was removed from user's BYOK keys, fall back to Auto
+      setSelectedModel(prev => {
+        if (!prev) return null;
+        const stillAvailable = activeKeys.some(
+          k => k.provider === prev.provider && k.selected_models.includes(prev.model)
+        );
+        if (!stillAvailable) {
+          try { localStorage.removeItem(MODEL_STORAGE_KEY); } catch { /* ignore */ }
+          return null;
+        }
+        return prev;
+      });
+    } catch {
+      // Silently ignore when BYOK is disabled or unauthenticated
+    } finally {
+      setLoadingKeys(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadByokKeys();
+  }, [loadByokKeys]);
+
+  // Close model picker on outside click or Escape
+  useEffect(() => {
+    if (!modelMenuOpen) return;
+    const onPointerDown = (e) => {
+      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target)) {
+        setModelMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setModelMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [modelMenuOpen]);
+
+  const handleSelectModel = (next) => {
+    setSelectedModel(next);
+    setModelMenuOpen(false);
+    try {
+      if (next) localStorage.setItem(MODEL_STORAGE_KEY, JSON.stringify(next));
+      else localStorage.removeItem(MODEL_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  };
 
   // Sync value to contentEditable div (one-way: prop → DOM)
   useEffect(() => {
@@ -357,10 +491,18 @@ const ChatInput = forwardRef(({
   const handleSubmit = () => {
     if (value.trim() === '' && !hasAttachments) return;
     const files = attachments.map(a => a.file);
+    const effortLabel = efforts[effortIndex];
+    const meta = {
+      effort: effortLabel,
+      reasoningEffort: EFFORT_API_MAP[effortLabel] || 'medium',
+      provider: selectedModel?.provider || null,
+      model: selectedModel?.model || null,
+      attachments: files,
+    };
     if (onSubmit) {
-      onSubmit(value, { effort: efforts[effortIndex], attachments: files });
+      onSubmit(value, meta);
     } else if (onSend) {
-      onSend(value);
+      onSend(value, meta);
     }
     handleValueChange('');
     attachments.forEach(a => URL.revokeObjectURL(a.url));
@@ -485,26 +627,170 @@ const ChatInput = forwardRef(({
           {/* Bottom actions */}
           <div
             className={cn(
-              'absolute bottom-2 left-3 right-12 z-[10] flex items-center gap-0 transition-all duration-300',
-              !isRecording && !isLoading ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+              'absolute bottom-2 left-3 right-12 z-[10] flex items-center gap-1 transition-all duration-300',
+              !isRecording ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
             )}
           >
+            {/* Effort selector */}
             <button
               type="button"
               onMouseDown={e => e.preventDefault()}
               onClick={e => { e.stopPropagation(); setEffortIndex(p => (p + 1) % efforts.length); }}
-              className="group flex items-center gap-1 rounded-full px-2 py-1 text-[var(--text-muted)] transition-all duration-200 hover:bg-white/5 hover:text-[var(--text-primary)] outline-none"
+              className="group flex items-center gap-1 rounded-full px-2 py-1 text-[var(--text-secondary)] transition-all duration-200 hover:bg-[var(--bg-secondary)] hover:text-[var(--text-header)] outline-none shrink-0"
+              title={`Answer effort: ${efforts[effortIndex]}. Applied when the selected provider model supports it. Click to change.`}
             >
               <DynamicBarsIcon level={efforts[effortIndex]} />
               <span className="text-xs font-semibold select-none"><MorphingText text={efforts[effortIndex]} /></span>
             </button>
+
+            {/* BYOK Model Selector */}
+            <div className="relative min-w-0" ref={modelMenuRef}>
+              {(() => {
+                const activeProviderMeta = selectedModel ? PROVIDER_META[selectedModel.provider] : null;
+                const ActiveProviderIcon = activeProviderMeta?.Icon;
+                return (
+                  <button
+                    type="button"
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={e => {
+                      e.stopPropagation();
+                      const nextOpen = !modelMenuOpen;
+                      setModelMenuOpen(nextOpen);
+                      if (nextOpen && byokKeys.length === 0) loadByokKeys();
+                    }}
+                    className={cn(
+                      'flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium transition-all duration-200 outline-none max-w-[165px]',
+                      modelMenuOpen
+                        ? 'bg-[var(--bg-secondary)] text-[var(--text-header)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-header)]'
+                    )}
+                    title={selectedModel ? `Model: ${activeProviderMeta?.label || selectedModel.provider} · ${selectedModel.model}` : 'Model: Auto (click to pick a BYOK model)'}
+                  >
+                    {ActiveProviderIcon ? (
+                      <ActiveProviderIcon size={13} className="shrink-0" />
+                    ) : (
+                      <Cpu className="size-3 shrink-0" />
+                    )}
+                    <span className="truncate select-none">
+                      {selectedModel ? formatModelShortName(selectedModel.model) : 'Auto'}
+                    </span>
+                    <ChevronDown className={cn('size-3 shrink-0 opacity-70 transition-transform duration-150', modelMenuOpen && 'rotate-180')} />
+                  </button>
+                );
+              })()}
+
+              {modelMenuOpen && (
+                <div
+                  onMouseDown={e => e.stopPropagation()}
+                  onClick={e => e.stopPropagation()}
+                  className="absolute bottom-full left-0 mb-2 z-50 w-64 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] overflow-hidden"
+                  style={{ boxShadow: 'var(--shadow-lg)' }}
+                >
+                  <div className="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                      Model
+                    </span>
+                    {byokKeys.length > 0 && (
+                      <span className="text-[10px] font-medium text-[var(--accent-primary)]">
+                        BYOK active
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="max-h-60 overflow-y-auto p-1.5 space-y-1">
+                    {/* Auto option */}
+                    <button
+                      type="button"
+                      onClick={() => handleSelectModel(null)}
+                      className={cn(
+                        'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left transition-colors',
+                        !selectedModel
+                          ? 'bg-[var(--accent-primary-light)] text-[var(--text-header)]'
+                          : 'text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]'
+                      )}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Cpu className="size-3.5 shrink-0 text-[var(--accent-primary)]" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold leading-tight">Auto</div>
+                          <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                            Best model for each task
+                          </div>
+                        </div>
+                      </div>
+                      {!selectedModel && <Check className="size-3.5 shrink-0 text-[var(--accent-primary)]" />}
+                    </button>
+
+                    {/* User's BYOK models grouped by provider */}
+                    {byokKeys.map((keyItem) => {
+                      const pMeta = PROVIDER_META[keyItem.provider] || { label: keyItem.provider, Icon: null };
+                      const PIcon = pMeta.Icon;
+                      return (
+                        <div key={keyItem.id || keyItem.provider} className="pt-1.5">
+                          <div className="px-2.5 pb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                            {PIcon && <PIcon size={11} />}
+                            <span>{pMeta.label}</span>
+                            {keyItem.label && (
+                              <span className="normal-case font-normal truncate opacity-75">· {keyItem.label}</span>
+                            )}
+                          </div>
+                          <div className="space-y-0.5">
+                            {keyItem.selected_models.map((modelId) => {
+                              const isActive = selectedModel?.provider === keyItem.provider && selectedModel?.model === modelId;
+                              return (
+                                <button
+                                  key={`${keyItem.provider}:${modelId}`}
+                                  type="button"
+                                  onClick={() => handleSelectModel({ provider: keyItem.provider, model: modelId })}
+                                  className={cn(
+                                    'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left text-xs transition-colors',
+                                    isActive
+                                      ? 'bg-[var(--accent-primary-light)] text-[var(--text-header)] font-semibold'
+                                      : 'text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]'
+                                  )}
+                                >
+                                  <span className="truncate font-mono text-[11.5px]" title={modelId}>
+                                    {formatModelShortName(modelId)}
+                                  </span>
+                                  {isActive && <Check className="size-3.5 shrink-0 text-[var(--accent-primary)]" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {!loadingKeys && byokKeys.length === 0 && (
+                      <div className="px-2.5 py-2.5 text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                        No BYOK API keys configured yet. Add a provider key in Settings to pick specific models.
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-1.5 border-t border-[var(--border)]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModelMenuOpen(false);
+                        navigate('/app/settings');
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-light)] transition-colors"
+                    >
+                      <KeyRound className="size-3.5 shrink-0" />
+                      <span>{byokKeys.length > 0 ? 'Manage API keys & models' : 'Add BYOK API key'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
               onMouseDown={e => e.preventDefault()}
               onClick={openFileChooser}
               disabled={attachments.length >= maxAttachments}
-              className="ml-auto flex size-7 items-center justify-center rounded-full text-[var(--text-muted)] transition-all duration-200 hover:bg-white/5 hover:text-[var(--text-primary)] outline-none disabled:opacity-40 disabled:pointer-events-none"
+              className="ml-auto flex size-7 items-center justify-center rounded-full text-[var(--text-secondary)] transition-all duration-200 hover:bg-[var(--bg-secondary)] hover:text-[var(--text-header)] outline-none disabled:opacity-40 disabled:pointer-events-none shrink-0"
             >
               <Plus className="size-3.5" />
             </button>
@@ -533,7 +819,7 @@ const ChatInput = forwardRef(({
               else if (hasValue) handleSubmit();
               else startRecording();
             }}
-            className="absolute right-2 bottom-2 z-[10] flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-primary)] text-white transition-all duration-300 hover:opacity-90 outline-none"
+            className="absolute right-2 bottom-2 z-[10] flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-primary)] text-header transition-all duration-300 hover:opacity-90 outline-none"
           >
             <span className="relative flex h-full w-full items-center justify-center">
               <span className={cn('absolute inset-0 flex items-center justify-center transition-all duration-300', showArrow ? 'opacity-100 scale-100 rotate-0' : 'opacity-0 scale-50 rotate-45 pointer-events-none')}>

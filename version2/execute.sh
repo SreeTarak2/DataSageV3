@@ -14,6 +14,11 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 BACKEND_DIR="$SCRIPT_DIR/backend"
 FRONTEND_DIR="$SCRIPT_DIR/frontend"
 
+# The agent-tooling shell exports an LD_LIBRARY_PATH whose bundled libstdc++
+# is older than the system one; that breaks numpy/torch imports in the venv
+# ("GLIBCXX_3.4.29 not found") and makes sentence-transformers unimportable.
+unset LD_LIBRARY_PATH
+
 echo "================================================"
 echo "  Signal — Starting Dev Environment"
 echo "================================================"

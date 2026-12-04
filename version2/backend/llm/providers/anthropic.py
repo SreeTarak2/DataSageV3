@@ -17,6 +17,7 @@ from collections.abc import AsyncGenerator
 from typing import Any, Optional
 
 import httpx
+from llm.providers.types import ProviderResult
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,8 @@ def _convert_messages(messages: list[dict[str, str]]) -> list[dict[str, Any]]:
     converted = []
     for msg in messages:
         role = msg.get("role", "user")
+        if role == "system":
+            continue
         content_text = msg.get("content", "")
         converted.append({
             "role": role,
@@ -83,8 +86,13 @@ async def call(
         "max_tokens": max_tokens,
     }
 
+    system_parts = [
+        msg.get("content", "") for msg in messages if msg.get("role") == "system"
+    ]
     if expect_json:
-        payload["system"] = "You must respond with valid JSON only. No markdown, no explanation."
+        system_parts.append("You must respond with valid JSON only. No markdown, no explanation.")
+    if system_parts:
+        payload["system"] = "\n\n".join(part for part in system_parts if part)
 
     try:
         resp = await client.post(url, headers=headers, json=payload)
@@ -95,15 +103,20 @@ async def call(
         content_blocks = data.get("content", [])
         content = ""
         for block in content_blocks:
-            if block.get("type") == "text":
-                content += block.get("text", "")
+            if isinstance(block, dict) and block.get("type") == "text":
+                text = block.get("text", "")
+                if isinstance(text, str):
+                    content += text
 
         if expect_json:
             try:
-                return json.loads(content)
-            except json.JSONDecodeError:
-                return {"error": "json_parse_failed", "raw": content[:500]}
-        return (content or "").strip()
+                parsed = json.loads(content)
+                return ProviderResult.from_usage(parsed, data.get("usage"))
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"Anthropic returned invalid JSON: {content[:200]}"
+                ) from exc
+        return ProviderResult.from_usage((content or "").strip(), data.get("usage"))
 
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
@@ -150,6 +163,7 @@ async def call_streaming(
     }
 
     full_response = ""
+    reported_usage: dict[str, int] = {}
 
     try:
         async with client.stream("POST", url, headers=headers, json=payload) as resp:
@@ -173,6 +187,14 @@ async def call_streaming(
                     data_str = line[6:]
                     try:
                         data = json.loads(data_str)
+                        if current_event == "message_start":
+                            usage = data.get("message", {}).get("usage", {})
+                            if isinstance(usage.get("input_tokens"), int):
+                                reported_usage["input_tokens"] = usage["input_tokens"]
+                        elif current_event == "message_delta":
+                            usage = data.get("usage", {})
+                            if isinstance(usage.get("output_tokens"), int):
+                                reported_usage["output_tokens"] = usage["output_tokens"]
 
                         if current_event == "content_block_delta":
                             delta = data.get("delta", {})
@@ -182,7 +204,14 @@ async def call_streaming(
                                 yield {"type": "token", "content": text}
 
                         elif current_event == "message_stop":
-                            yield {"type": "done", "full_response": full_response}
+                            if full_response:
+                                yield {
+                                    "type": "done",
+                                    "full_response": full_response,
+                                    "usage": reported_usage or None,
+                                }
+                            else:
+                                yield {"type": "error", "content": "Anthropic returned an empty response"}
                             return
 
                         elif current_event == "error":
@@ -195,7 +224,13 @@ async def call_streaming(
 
             # Stream ended without message_stop
             if full_response:
-                yield {"type": "done", "full_response": full_response}
+                yield {
+                    "type": "done",
+                    "full_response": full_response,
+                    "usage": reported_usage or None,
+                }
+            else:
+                yield {"type": "error", "content": "Anthropic stream ended without a response"}
 
     except httpx.TimeoutException:
         yield {"type": "error", "content": "Anthropic request timed out"}

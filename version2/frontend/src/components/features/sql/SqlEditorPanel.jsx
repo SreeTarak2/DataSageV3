@@ -2,7 +2,8 @@ import React, { useState, useCallback, memo, useEffect, useRef } from 'react';
 import { 
   Play, Bot, Wrench, Square, 
   Loader2, Terminal,
-  Heart, AlignLeft, ChevronDown, GripHorizontal
+  Heart, AlignLeft, ChevronDown, GripHorizontal,
+  Database, Check
 } from 'lucide-react';
 
 import { toast } from 'react-hot-toast';
@@ -285,24 +286,92 @@ const SqlEditorPanel = memo(({
   }, [sql, datasetId, rowLimit]);
 
   const formatSql = useCallback((raw) => {
-    const s = raw.trim().replace(/;\s*$/, '') + ';';
-    const keywords = ['SELECT', 'FROM', 'WHERE', 'GROUP BY', 'ORDER BY', 'LIMIT', 'HAVING', 'OFFSET'];
-    let result = s;
-    for (const kw of keywords) {
-      const re = new RegExp(`\\b${kw}\\b`, 'i');
-      const match = result.match(re);
-      if (match && match.index > 0) {
-        result = result.slice(0, match.index) + '\n' + kw + result.slice(match.index + kw.length);
+    if (!raw || !raw.trim()) return raw;
+
+    // 1. Protect strings and comments from keyword/whitespace transformations
+    const protectedTokens = [];
+    const masked = raw.replace(
+      /('(?:''|[^'])*'|"(?:""|[^"])*"|\/\*[\s\S]*?\*\/|--[^\n]*)/g,
+      (match) => {
+        const idx = protectedTokens.length;
+        protectedTokens.push({ text: match, isLineComment: match.startsWith('--') });
+        return `__SQL_TOKEN_${idx}__${match.startsWith('--') ? '\n' : ''}`;
       }
+    );
+
+    // 2. Collapse redundant whitespace/blank lines while preserving line-comment breaks
+    let normalized = masked
+      .split('\n')
+      .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s*;\s*$/, '')
+      .trim();
+
+    if (!normalized) return raw.trim();
+    const trailingComment = normalized.match(/__SQL_TOKEN_(\d+)__$/);
+    if (!trailingComment || !protectedTokens[Number(trailingComment[1])].isLineComment) {
+      normalized += ';';
     }
-    const lines = result.split('\n');
-    const formatted = lines.map((line, i) => {
-      const trimmed = line.trim();
-      if (i === 0) return trimmed;
-      if (/^(SELECT|FROM|WHERE|GROUP|ORDER|LIMIT|HAVING|OFFSET)/.test(trimmed)) return trimmed;
-      return '  ' + trimmed;
-    }).join('\n');
-    return formatted;
+
+    // 3. Break top-level clauses cleanly (respecting parenthesis depth and BETWEEN ... AND)
+    const majorClauses = new RegExp(
+      '\\b(' +
+        'SELECT|FROM|WHERE|GROUP BY|HAVING|ORDER BY|LIMIT|OFFSET|WITH|' +
+        'UNION ALL|UNION|' +
+        'LEFT OUTER JOIN|RIGHT OUTER JOIN|FULL OUTER JOIN|' +
+        'LEFT JOIN|RIGHT JOIN|INNER JOIN|FULL JOIN|CROSS JOIN|JOIN|' +
+        'AND|OR' +
+      ')\\b',
+      'gi'
+    );
+
+    let out = '';
+    let lastIndex = 0;
+    let depth = 0;
+    let inBetween = false;
+
+    const advanceDepth = (segment) => {
+      for (let i = 0; i < segment.length; i++) {
+        if (segment[i] === '(') depth++;
+        else if (segment[i] === ')' && depth > 0) depth--;
+      }
+      if (/\bBETWEEN\b/i.test(segment)) inBetween = true;
+    };
+
+    let match;
+    while ((match = majorClauses.exec(normalized)) !== null) {
+      const before = normalized.slice(lastIndex, match.index);
+      advanceDepth(before);
+
+      const kw = match[0].toUpperCase().replace(/\s+/g, ' ');
+      const isLogical = kw === 'AND' || kw === 'OR';
+
+      if (depth === 0 && !(kw === 'AND' && inBetween)) {
+        out += before.trimEnd();
+        if (out.length > 0) {
+          out += isLogical ? '\n  ' : '\n';
+        }
+        out += kw;
+      } else {
+        if (kw === 'AND' && inBetween) inBetween = false;
+        out += before + kw;
+      }
+      lastIndex = match.index + match[0].length;
+    }
+    out += normalized.slice(lastIndex);
+
+    // 4. Restore protected strings/comments and clean up trailing spaces per line
+    const restored = out.replace(/__SQL_TOKEN_(\d+)__/g, (_, i) => {
+      const tok = protectedTokens[Number(i)];
+      return tok.isLineComment ? `${tok.text}\n` : tok.text;
+    });
+
+    return restored
+      .split('\n')
+      .map((line) => line.trimEnd())
+      .filter((line) => line.trim().length > 0)
+      .join('\n');
   }, []);
 
   const handleFix = useCallback(async () => {
@@ -350,8 +419,48 @@ const SqlEditorPanel = memo(({
       'flex items-center justify-between gap-3 px-4 py-2 border-b border-border bg-surface select-none flex-wrap shrink-0 w-full',
       compact && 'py-1.5 border-b-0'
     )}>
-      {/* Left side: empty spacer */}
-      <div />
+      {/* Left side: Dataset Switcher */}
+      <div className="flex items-center gap-2 min-w-0">
+        {!compact && datasets.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-border bg-primary hover:bg-elevated text-xs font-medium text-header transition-colors max-w-[220px]"
+                title="Switch active SQL dataset"
+              >
+                <Database size={12} className="text-accent-primary shrink-0" />
+                <span className="truncate">
+                  {selectedDataset?.name || selectedDataset?.original_filename || 'Select dataset'}
+                </span>
+                <ChevronDown size={12} className="text-muted shrink-0" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-64">
+              <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted">
+                Processed Datasets
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {datasets
+                .filter((d) => d.is_processed !== false)
+                .map((ds) => {
+                  const dsId = ds.id || ds._id || ds.dataset_id;
+                  const active = String(dsId) === String(selectedDataset?.id || selectedDataset?._id);
+                  return (
+                    <DropdownMenuItem
+                      key={dsId}
+                      onClick={() => setSelectedDataset(ds)}
+                      className="flex items-center justify-between gap-2 text-xs cursor-pointer"
+                    >
+                      <span className="truncate">{ds.name || ds.original_filename || 'Dataset'}</span>
+                      {active && <Check size={12} className="text-accent-primary shrink-0" />}
+                    </DropdownMenuItem>
+                  );
+                })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
 
       {/* Right side controls */}
       <div className="flex items-center gap-3">
@@ -375,7 +484,7 @@ const SqlEditorPanel = memo(({
         <button
           onClick={() => {
             setSql(prev => formatSql(prev));
-            toast.success('SQL formatted');
+            toast.success('SQL formatted', { id: 'sql-format' });
           }}
           disabled={!sql.trim()}
           className="p-1.5 rounded-lg text-secondary hover:text-header hover:bg-elevated/50 border border-transparent transition-all duration-150 disabled:opacity-30"
@@ -449,19 +558,19 @@ const SqlEditorPanel = memo(({
           title={isUsingSelection ? 'Run Selected (Ctrl+Enter / ⌘+Enter)' : 'Run Query (Ctrl+Enter / ⌘+Enter)'}
           className={cn(
             'flex items-center gap-1.5 px-4.5 py-1.5 rounded-lg text-[11px] font-bold tracking-wider transition-all duration-200 active:scale-[0.98]',
-            'bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-white hover:shadow-md hover:shadow-accent-primary/10',
+            'bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-header hover:shadow-md hover:shadow-accent-primary/10',
             'disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none disabled:active:scale-100',
             isRunning && 'opacity-85 animate-pulse'
           )}
         >
           {isRunning ? (
-            <Loader2 size={11} className="animate-spin text-white" />
+            <Loader2 size={11} className="animate-spin text-header" />
           ) : (
             <Play size={10} fill="currentColor" />
           )}
           <span>{isRunning ? `${elapsed}s` : 'RUN'}</span>
           {isUsingSelection && !isRunning && (
-            <span className="ml-1 px-1 py-0.2 rounded text-[8px] font-bold bg-white/20 text-white/90">
+            <span className="ml-1 px-1 py-0.2 rounded text-[8px] font-bold bg-white/20 text-header/90">
               Sel
             </span>
           )}

@@ -61,6 +61,10 @@ DESIGN PROCESS — Think Like a Senior Dashboard Designer
 {'=' * 48}
 
 STEP 1 — UNDERSTAND THE DATA
+  Establish what one row represents from the supplied metadata and sample rows.
+  If row grain is uncertain, do not label row counts as customers, orders, or
+  other business entities. Treat numeric columns as raw measures until their
+  meaning and valid aggregation are supported by the context.
   Read the SAMPLE DATA ROWS below. Look for real patterns:
   • Which values are surprising? (extremely high or low)
   • Which columns relate to each other?
@@ -93,12 +97,26 @@ METRICS THAT MATTER — KPIs
   summarizes your entire narrative.
 • 1-6 supporting KPIs: additional metrics that contextualize or break down
   the hero. Only include if they add genuine insight.
+• Use business metric names only when the supplied domain metadata or column
+  definitions support that meaning. Do not infer revenue, conversion, churn,
+  retention, margin, or customer counts from a similarly named raw column alone.
+• Do not invent formulas, denominators, units, time comparisons, or exact
+  findings. Use only aggregations supported by the fields and metadata. When a
+  business metric cannot be computed defensibly, use a plain label tied to the
+  source field or omit it.
 
 {'=' * 48}
 VISUAL NARRATIVE — Charts
 {'=' * 48}
 
 Each chart must have a UNIQUE role: TREND | COMPARISON | DISTRIBUTION | COMPOSITION | RELATIONSHIP | ANOMALY | RANKING
+
+DASHBOARD COMPLETENESS:
+  Build 2–4 charts when the dataset supports distinct, useful questions. Include
+  at least two different analytical roles when possible (for example, a comparison
+  plus a distribution, or a trend plus a comparison). Use one chart only when the
+  available columns cannot support a second defensible view. Do not use a generic
+  count chart or correlation heatmap as a substitute for a meaningful data view.
 
 CHART TYPE SELECTION:
   Temporal x + numeric y                    → line (TREND)
@@ -129,7 +147,7 @@ Return ONLY valid JSON. No markdown fences. No text before or after.
         "span": 1,
         "title": "Business-friendly KPI name",
         "config": {{ "column": "exact_column_name", "aggregation": "median" }},
-        "insight_sentence": "<=30 words with >=1 specific number.",
+        "insight_sentence": "Evidence-based note; include a number only when supplied context supports it.",
         "action_prompt": "Follow-up question ending with ?"
       }},
       {{
@@ -139,7 +157,8 @@ Return ONLY valid JSON. No markdown fences. No text before or after.
         "title_insight": "Finding headline <=12 words",
         "diversity_role": "TREND",
         "config": {{
-          "type": "bar|line|scatter|pie|histogram|box_plot|area|grouped_bar",
+          "chart_type": "bar|line|scatter|pie|histogram|box_plot|area|grouped_bar",
+          "columns": ["exact_x_column", "exact_y_column"],
           "x": "exact_column_name",
           "y": "exact_column_name",
           "group_by": null,
@@ -148,7 +167,7 @@ Return ONLY valid JSON. No markdown fences. No text before or after.
           "limit": 15,
           "color_strategy": "brand_single"
         }},
-        "insight_annotation": "<=25 words with >=1 specific number.",
+        "insight_annotation": "Evidence-based note; do not invent values or causal claims.",
         "action_chips": ["Question?", "Question?"]
       }}
     ]
@@ -157,6 +176,7 @@ Return ONLY valid JSON. No markdown fences. No text before or after.
 
 RULES:
 - components array: KPI cards FIRST, then charts in Z-layout order.
+- Every chart config MUST include chart_type and columns. List x first, then y column(s); for a one-column chart, list its single data column.
 - All column names MUST exist in VALID COLUMNS.
 - Return ONLY valid JSON.
 """

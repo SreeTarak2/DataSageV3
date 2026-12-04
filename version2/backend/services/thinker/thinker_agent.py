@@ -219,13 +219,22 @@ Return your response as JSON:
 """
 
 
+def _cap_json_block(obj: Any, max_chars: int = 6000, label: str = "context") -> str:
+    """Serialize context for a prompt, capped so a large evidence dump can't
+    blow up the input and starve the output budget (finish_reason=length)."""
+    text = json.dumps(obj, indent=2, default=str)
+    if len(text) > max_chars:
+        text = text[:max_chars] + f"\n... [truncated {label}: {len(text)} chars total]"
+    return text
+
+
 def _build_mece_analysis_prompt(
     problem: str,
     data_context: list[dict[str, Any]] | None = None,
 ) -> str:
     data_block = ""
     if data_context:
-        data_block = "\nDATA:\n" + json.dumps(data_context, indent=2, default=str)
+        data_block = "\nDATA:\n" + _cap_json_block(data_context, label="DATA")
 
     return f"""\
 You are a McKinsey-trained analyst applying the MECE framework.
@@ -279,9 +288,17 @@ def _build_next_question_prompt(
     answers just revealed ("the West dropped — is it one product or across
     the board?"), not repeat the decomposition.
     """
-    components_block = json.dumps(components, indent=2, default=str) if components else "[]"
-    answered_block = json.dumps(answered, indent=2, default=str) if answered else "[]"
-    beliefs_block = beliefs_context if beliefs_context else "(none)"
+    components_block = (
+        _cap_json_block(components, label="DECOMPOSITION") if components else "[]"
+    )
+    answered_block = (
+        _cap_json_block(answered, label="ALREADY ANSWERED") if answered else "[]"
+    )
+    beliefs_block = (
+        beliefs_context[:4000] + "\n... [truncated beliefs]"
+        if len(beliefs_context) > 4000
+        else (beliefs_context or "(none)")
+    )
 
     return f"""\
 You are a senior data analyst guiding another analyst through a problem.
@@ -468,7 +485,9 @@ class ThinkerAgent:
                 model_role=model_role,
                 expect_json=True,
                 temperature=0.2,
-                max_tokens=2048,
+                # Reasoning models count the reasoning trace inside max_tokens;
+                # 2048 left no room for the JSON answer (finish_reason=length).
+                max_tokens=4096,
             )
         except Exception as e:
             logger.error(f"[ThinkerAgent] chain_of_thought failed: {e}", exc_info=True)
@@ -538,7 +557,9 @@ class ThinkerAgent:
                 model_role=model_role,
                 expect_json=True,
                 temperature=0.2,
-                max_tokens=2048,
+                # Reasoning models count the reasoning trace inside max_tokens;
+                # 2048 left no room for the JSON answer (finish_reason=length).
+                max_tokens=4096,
             )
         except Exception as e:
             logger.error(f"[ThinkerAgent] mece_analysis failed: {e}", exc_info=True)
@@ -596,7 +617,8 @@ class ThinkerAgent:
                 model_role=model_role,
                 expect_json=True,
                 temperature=0.3,
-                max_tokens=1024,
+                # See note above: 1024 truncated reasoning models mid-trace.
+                max_tokens=2048,
             )
         except Exception as e:
             logger.error(f"[ThinkerAgent] derive_next_question failed: {e}", exc_info=True)
@@ -605,7 +627,8 @@ class ThinkerAgent:
                     "What does the most recent finding imply for the next step "
                     "of this analysis?"
                 ),
-                "rationale": f"Could not derive a grounded question: {e}",
+                # Never surface provider/auth errors in the briefing card.
+                "rationale": "",
                 "component": "cross-cutting",
                 "priority": "medium",
                 "confidence": 0.0,
@@ -618,7 +641,7 @@ class ThinkerAgent:
                     "What does the most recent finding imply for the next step "
                     "of this analysis?"
                 ),
-                "rationale": "LLM returned an unparseable next-question payload.",
+                "rationale": "",
                 "component": "cross-cutting",
                 "priority": "medium",
                 "confidence": 0.0,
@@ -762,7 +785,8 @@ class ThinkerAgent:
                 model_role=model_role,
                 expect_json=True,
                 temperature=0.3,
-                max_tokens=1024,
+                # See note above: 1024 truncated reasoning models mid-trace.
+                max_tokens=2048,
             )
         except Exception as e:
             logger.error(f"[ThinkerAgent] synthesize failed: {e}", exc_info=True)

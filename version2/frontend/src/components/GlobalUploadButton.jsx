@@ -6,9 +6,9 @@ const GlobalUploadButton = ({ className = '', variant = 'default' }) => {
   const [isModalOpen, setIsModalOpen] = useState(false)
 
   const buttonVariants = {
-    default: "bg-blue-500 hover:bg-blue-600 text-white",
-    ghost: "bg-slate-800/50 hover:bg-slate-700 text-slate-200 border border-slate-700 hover:border-slate-600",
-    outline: "bg-transparent hover:bg-slate-800 text-slate-200 border border-slate-600 hover:border-slate-500"
+    default: "bg-blue-500 hover:bg-blue-600 text-header",
+    ghost: "bg-elevated/50 hover:bg-active text-slate-200 border border-slate-700 hover:border-slate-600",
+    outline: "bg-transparent hover:bg-active text-slate-200 border border-slate-600 hover:border-slate-500"
   }
 
   return (

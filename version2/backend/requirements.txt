@@ -33,6 +33,10 @@ langchain-huggingface   # HuggingFaceEmbeddings integration
 langgraph               # QUIS agentic analysis pipeline
 chromadb                # Belief Store (user knowledge graph)
 faiss-cpu               # Vector index for dataset + query history search
+pyarrow                 # zero-copy Polars<->DuckDB registration (slow fallback without it)
+neo4j                   # Optional: knowledge-graph RAG driver
+opentelemetry-sdk       # Optional: tracing (set OTEL_EXPORTER_OTLP_ENDPOINT to export)
+opentelemetry-exporter-otlp-proto-http
 tiktoken                # Token counting for LLM context management
 rank-bm25               # Optional: BM25 hybrid search (lazy-imported)
 

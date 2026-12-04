@@ -28,13 +28,13 @@ const DistributionComparison = ({ datasetId, numericCol, groupCol, title = "Dist
     }, [datasetId, numericCol, groupCol]);
 
     if (loading) return (
-        <div className="flex items-center justify-center h-80 bg-slate-900/50 rounded-xl animate-pulse">
+        <div className="flex items-center justify-center h-80 bg-surface/50 rounded-xl animate-pulse">
             <div className="text-slate-400 text-sm font-medium">Running Statistical Comparison...</div>
         </div>
     );
 
     if (error || !data || !data.group_stats || !data.group_stats.length) return (
-        <div className="flex items-center justify-center h-80 bg-slate-900/50 rounded-xl border border-dashed border-slate-700">
+        <div className="flex items-center justify-center h-80 bg-surface/50 rounded-xl border border-dashed border-slate-700">
             <div className="text-slate-500 text-sm">Insufficient data for distribution comparison.</div>
         </div>
     );
@@ -45,11 +45,11 @@ const DistributionComparison = ({ datasetId, numericCol, groupCol, title = "Dist
     return (
         <motion.div
             layout
-            className="bg-slate-900/80 backdrop-blur-md rounded-2xl border border-slate-800 p-6 h-full flex flex-col"
+            className="bg-surface/80 backdrop-blur-md rounded-2xl border border-border p-6 h-full flex flex-col"
         >
             <div className="flex items-center justify-between mb-8">
                 <div>
-                    <h3 className="text-lg font-semibold text-white flex items-center gap-2">
+                    <h3 className="text-lg font-semibold text-header flex items-center gap-2">
                         {title}
                         <div className="group relative">
                             <Info size={14} className="text-slate-500 cursor-help" />
@@ -86,7 +86,7 @@ const DistributionComparison = ({ datasetId, numericCol, groupCol, title = "Dist
                         </div>
 
                         {/* Distribution Ridge */}
-                        <div className="h-16 relative w-full overflow-hidden rounded-lg bg-slate-950/30 border border-slate-800/50">
+                        <div className="h-16 relative w-full overflow-hidden rounded-lg bg-primary/30 border border-border/50">
                             <div className="absolute inset-0 flex items-end px-1 overflow-hidden">
                                 {group.histogram.map((val, i) => (
                                     <div
@@ -114,7 +114,7 @@ const DistributionComparison = ({ datasetId, numericCol, groupCol, title = "Dist
                             <motion.div
                                 initial={{ opacity: 0 }}
                                 animate={{ opacity: 1 }}
-                                className="absolute top-0 right-0 bg-slate-900 border border-slate-700 px-2 py-1 rounded text-[10px] text-slate-300 z-20 flex gap-3 shadow-2xl"
+                                className="absolute top-0 right-0 bg-surface border border-slate-700 px-2 py-1 rounded text-[10px] text-primary z-20 flex gap-3 shadow-2xl"
                             >
                                 <span>Median: <b>{group.median}</b></span>
                                 <span>Range: <b>{group.min} - {group.max}</b></span>
@@ -125,7 +125,7 @@ const DistributionComparison = ({ datasetId, numericCol, groupCol, title = "Dist
                 ))}
             </div>
 
-            <div className="mt-6 flex items-center justify-between text-[10px] text-slate-500 border-t border-slate-800 pt-4">
+            <div className="mt-6 flex items-center justify-between text-[10px] text-slate-500 border-t border-border pt-4">
                 <div className="flex items-center gap-4">
                     <div className="flex items-center gap-1.5">
                         <div className="w-1.5 h-1.5 rounded-full bg-slate-700"></div>

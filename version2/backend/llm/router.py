@@ -1,7 +1,9 @@
 import asyncio
+from contextvars import ContextVar
 import httpx
 import json
 import logging
+import math
 import re
 import time
 from typing import Any, Dict, Optional, List
@@ -30,7 +32,67 @@ def _get_byok_provider_router():
     from llm.providers import provider_router
     return provider_router
 
+
+def _get_byok_provider_priority():
+    """Provider priority order for BYOK auto-pick (single source of truth)."""
+    from db.models.user_api_key import PROVIDER_PRIORITY
+    return PROVIDER_PRIORITY
+
+
+def _get_is_reasoning_capable_model():
+    """Lazy import of the reasoning-capability check."""
+    from llm.providers import is_reasoning_capable_model
+    return is_reasoning_capable_model
+
+
+# Minimum completion budget for BYOK calls to reasoning-capable models.
+# The reasoning trace counts inside max_tokens, so a small budget truncates
+# the visible answer to nothing (finish_reason=length with empty content).
+BYOK_REASONING_MIN_MAX_TOKENS = 4096
+# Hard cap for the escalating retry budget.
+BYOK_MAX_TOKENS_CAP = 16384
+
 logger = logging.getLogger(__name__)
+
+# Per-request LLM override (set by ChatPipeline so both ReAct agent steps and
+# synthesis honor the user's selected BYOK provider/model and effort level).
+_llm_request_override: ContextVar[Optional[Dict[str, Optional[str]]]] = ContextVar(
+    "_llm_request_override", default=None
+)
+
+# Request-scoped authenticated user, set by the auth dependency. Lets LLM calls
+# made deep inside services (dashboard design, KPI generation, journey, ...)
+# use the user's BYOK key without threading user_id through every layer.
+_current_user_id: ContextVar[Optional[str]] = ContextVar(
+    "_current_user_id", default=None
+)
+
+
+def set_current_llm_user(user_id: Optional[str]):
+    """Bind the authenticated user to the current request context."""
+    return _current_user_id.set(user_id)
+
+
+def reset_current_llm_user(token) -> None:
+    _current_user_id.reset(token)
+
+
+def set_llm_request_override(
+    preferred_provider: Optional[str] = None,
+    preferred_model: Optional[str] = None,
+    reasoning_effort: Optional[str] = None,
+    user_id: Optional[str] = None,
+):
+    return _llm_request_override.set({
+        "preferred_provider": preferred_provider,
+        "preferred_model": preferred_model,
+        "reasoning_effort": reasoning_effort,
+        "user_id": user_id,
+    })
+
+
+def reset_llm_request_override(token) -> None:
+    _llm_request_override.reset(token)
 
 
 def _strip_json_wrapper(text: str) -> str:
@@ -226,6 +288,8 @@ class LLMRouter:
         user_id: Optional[str] = None,
         instructions_override: Optional[str] = None,
         correlation_id: str = "",
+        preferred_provider: Optional[str] = None,
+        preferred_model: Optional[str] = None,
     ) -> Any:
         """
         Main entry point for LLM calls with intelligent model routing.
@@ -249,6 +313,18 @@ class LLMRouter:
 
         self._ensure_initialized()
 
+        req_override = _llm_request_override.get() or {}
+        if not preferred_provider:
+            preferred_provider = req_override.get("preferred_provider")
+        if not preferred_model:
+            preferred_model = req_override.get("preferred_model")
+        if not reasoning_effort:
+            reasoning_effort = req_override.get("reasoning_effort")
+        if not user_id:
+            user_id = req_override.get("user_id")
+        if not user_id:
+            user_id = _current_user_id.get()
+
         # ════════════════════════════════════════════════════════════════
         # BYOK PATH — check if user has a valid API key for this role
         # ════════════════════════════════════════════════════════════════
@@ -265,6 +341,9 @@ class LLMRouter:
                 query_complexity=query_complexity,
                 context=context,
                 correlation_id=correlation_id,
+                preferred_provider=preferred_provider,
+                preferred_model=preferred_model,
+                reasoning_effort=reasoning_effort,
             )
             if byok_result is not None:
                 return byok_result
@@ -276,7 +355,11 @@ class LLMRouter:
         # When COLAB_OLLAMA_URL is set, route SQL generation through a
         # Colab-hosted Ollama instance (e.g. Arctic-Text2SQL on a T4 GPU).
         # Falls back to OpenRouter if the tunnel is unreachable.
-        if settings.COLAB_OLLAMA_URL and model_role in ("sql_generator", "sql_repair"):
+        if (
+            settings.COLAB_OLLAMA_URL
+            and model_role in ("sql_generator", "sql_repair")
+            and not (user_id and settings.BYOK_ENABLED)
+        ):
             try:
                 result = await self._call_ollama_openai(
                     prompt=prompt,
@@ -333,7 +416,7 @@ class LLMRouter:
             model_key = specific_model or self.role_mapping.get(model_role, "mistral_small_32")
 
             try:
-                result = await self._call_openrouter(
+                result, usage = await self._call_openrouter(
                     prompt,
                     model_role,
                     expect_json,
@@ -350,10 +433,13 @@ class LLMRouter:
                     is_interactive=is_interactive,
                     instructions_override=instructions_override,
                     correlation_id=correlation_id,
+                    return_usage=True,
                 )
 
                 # ── Record usage after successful call ──
-                await self._record_llm_usage(user_id, model_key, prompt, max_tokens, model_role)
+                await self._record_llm_usage(
+                    user_id, model_key, prompt, max_tokens, model_role, usage=usage
+                )
                 return result
 
             except HTTPException:
@@ -396,7 +482,7 @@ class LLMRouter:
                     fallback_config = self.openrouter_models[fallback_model_key]
                     logger.warning(f"Trying fallback model: {fallback_config['name']}...")
                     try:
-                        result = await self._call_openrouter(
+                        result, usage = await self._call_openrouter(
                             prompt,
                             model_role,
                             expect_json,
@@ -412,10 +498,16 @@ class LLMRouter:
                             archetype=archetype,
                             is_interactive=is_interactive,
                             instructions_override=instructions_override,
+                            return_usage=True,
                         )
                         # ── Record usage for the fallback model ──
                         await self._record_llm_usage(
-                            user_id, fallback_model_key, prompt, max_tokens, model_role
+                            user_id,
+                            fallback_model_key,
+                            prompt,
+                            max_tokens,
+                            model_role,
+                            usage=usage,
                         )
                         return result
                     except Exception as fallback_error:
@@ -431,7 +523,12 @@ class LLMRouter:
             "OpenRouter API key not configured. Please set OPENROUTER_API_KEY environment variable.",
         )
 
-    def get_model_for_role(self, model_role: str, specific_model: str = None) -> Dict[str, Any]:
+    def get_model_for_role(
+        self,
+        model_role: str,
+        specific_model: str = None,
+        log_selection: bool = True,
+    ) -> Dict[str, Any]:
         """
         Get the best model configuration for a given role.
 
@@ -457,7 +554,8 @@ class LLMRouter:
         model_config = self.openrouter_models.get(
             model_key, self.openrouter_models["mistral_small_32"]
         )
-        logger.info(f"Auto-selected model: {model_config['name']} for role '{model_role}'")
+        if log_selection:
+            logger.info(f"Auto-selected model: {model_config['name']} for role '{model_role}'")
 
         return model_config
 
@@ -486,6 +584,7 @@ class LLMRouter:
         prompt: str,
         max_tokens: int,
         model_role: str,
+        usage: Optional[Dict[str, Any]] = None,
     ) -> None:
         """
         Safely record LLM usage to the cost tracker.
@@ -496,15 +595,19 @@ class LLMRouter:
         if not user_id or not settings.LLM_COST_TRACKING_ENABLED:
             return
         try:
-            input_tokens = count_tokens(prompt)
-            # Estimate output as half of max_tokens (conservative for budget)
-            output_tokens = max(1, max_tokens // 2)
+            usage = usage or {}
+            input_tokens = int(usage.get("input_tokens", count_tokens(prompt)) or 0)
+            output_tokens = int(
+                usage.get("output_tokens", max(1, max_tokens // 2)) or 0
+            )
             await cost_tracker.record_usage(
                 user_id=user_id,
                 model_key=model_key,
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
                 role=model_role,
+                usage_source=usage.get("usage_source", "tokenizer_estimate"),
+                provider_cost_usd=usage.get("provider_cost_usd"),
             )
         except Exception as e:
             logger.warning(f"[CostTracker] Failed to record usage: {e}")
@@ -596,6 +699,78 @@ class LLMRouter:
         else:
             return "simple"
 
+    async def _select_byok_key_and_model(
+        self,
+        user_id: str,
+        model_role: str,
+        preferred_provider: Optional[str],
+        preferred_model: Optional[str],
+    ) -> Optional[tuple[dict, str]]:
+        """Select one saved provider/model. Never switch providers after selection."""
+        try:
+            service = _get_byok_service()
+            keys = await service.get_active_decrypted_keys(user_id)
+        except Exception as exc:
+            logger.exception("Could not load saved BYOK keys for user=%s", user_id[:8])
+            raise HTTPException(502, "Could not load your saved provider API key.") from exc
+        if not keys and (preferred_provider or preferred_model):
+            raise HTTPException(
+                400, "The selected provider/model has no active saved API key."
+            )
+        if not keys:
+            return None
+
+        by_provider = {key["provider"].lower(): key for key in keys}
+        provider_order = list(_get_byok_provider_priority())
+        if preferred_provider:
+            chosen_provider = preferred_provider.lower().strip()
+            key_info = by_provider.get(chosen_provider)
+            if not key_info:
+                raise HTTPException(
+                    400, f"No active {chosen_provider} API key is configured."
+                )
+        elif preferred_model:
+            key_info = next(
+                (key for key in keys if preferred_model in key.get("selected_models", [])),
+                None,
+            )
+            if not key_info:
+                raise HTTPException(
+                    400, "The selected model is not enabled for any saved API key."
+                )
+        else:
+            key_info = next(
+                (
+                    by_provider[provider]
+                    for provider in provider_order
+                    if provider in by_provider
+                    and by_provider[provider].get("selected_models")
+                ),
+                next((key for key in keys if key.get("selected_models")), keys[0]),
+            )
+
+        provider = key_info["provider"].lower()
+        models = key_info.get("selected_models", [])
+        if preferred_model:
+            if preferred_model not in models:
+                raise HTTPException(
+                    400,
+                    f"Model '{preferred_model}' is not enabled for the saved {provider} key.",
+                )
+            selected_model = preferred_model
+        else:
+            category = self._resolve_byok_task_category(model_role)
+            task_mapping = settings.BYOK_ROLE_MODEL_MAPPING.get(category, {})
+            preferences = task_mapping.get("priority", []) + task_mapping.get("fallback", [])
+            selected_model = next((model for model in preferences if model in models), None)
+            selected_model = selected_model or (models[0] if models else None)
+
+        if not selected_model:
+            raise HTTPException(
+                400, f"No models are enabled for the saved {provider} API key."
+            )
+        return key_info, selected_model
+
     async def _try_byok_call(
         self,
         user_id: str,
@@ -609,123 +784,142 @@ class LLMRouter:
         query_complexity: str = "moderate",
         context: Optional[str] = None,
         correlation_id: str = "",
+        preferred_provider: Optional[str] = None,
+        preferred_model: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> Any:
         """
-        Attempt to route a call through the user's BYOK API key.
-
-        Returns the result if a suitable BYOK key + model is found,
-        or ``None`` if no BYOK key exists for this user/role (caller
-        should fall through to OpenRouter).
-
-        This implements auto-pick: the system selects the best model
-        from the user's selected set based on the task role.
+        Use the user's saved provider, or return ``None`` only when no key exists.
         """
-        try:
-            # Determine the task category for model selection
-            task_category = self._resolve_byok_task_category(model_role)
+        selection = await self._select_byok_key_and_model(
+            user_id, model_role, preferred_provider, preferred_model
+        )
+        if selection is None:
+            return None
+        key_info, selected_model = selection
+        provider = key_info["provider"]
+        system_prompt = self._build_system_prompt(
+            self.get_model_for_role(model_role, log_selection=False),
+            expect_json,
+            is_conversational=is_conversational,
+            query_complexity=query_complexity,
+        )
+        messages = [{"role": "system", "content": system_prompt}]
+        if context:
+            messages.extend([
+                {"role": "user", "content": f"DATASET CONTEXT:\n{context}"},
+                {"role": "assistant", "content": "I have received the dataset context."},
+            ])
+        messages.append({"role": "user", "content": prompt})
 
-            # Get the user's decrypted key — try providers in priority order
-            # based on which models are best for this task category
-            task_mapping = settings.BYOK_ROLE_MODEL_MAPPING.get(task_category, {})
-            preferred_models = task_mapping.get("priority", []) + task_mapping.get("fallback", [])
+        # Reasoning-capable models (e.g. mistral-large-latest) count the
+        # reasoning trace inside max_tokens, so small caller budgets truncate
+        # the answer to nothing. Floor the budget so the first attempt has
+        # room for the trace plus the visible output.
+        if _get_is_reasoning_capable_model()(provider, selected_model):
+            max_tokens = max(max_tokens, BYOK_REASONING_MIN_MAX_TOKENS)
 
-            # We need to find a BYOK key whose selected_models overlap with preferred_models
-            byok_service = _get_byok_service()
-
-            # Check all providers the user might have keys for
-            for provider in ("openai", "anthropic", "deepseek", "google"):
-                key_info = await byok_service.get_decrypted_key(user_id, provider)
-                if not key_info:
-                    continue
-
-                user_models = key_info.get("selected_models", [])
-                if not user_models:
-                    # No models selected — skip, can't auto-pick
-                    continue
-
-                # Find the best model from user's selection that matches this task
-                selected_model = None
-                for preferred in preferred_models:
-                    if preferred in user_models:
-                        selected_model = preferred
-                        break
-
-                if not selected_model:
-                    # User has a key but none of their selected models match
-                    # Fall back to their first selected model
-                    selected_model = user_models[0]
-
-                # Build messages (including system prompt and context)
-                system_prompt = self._build_system_prompt(
-                    self.get_model_for_role(model_role),
-                    expect_json,
-                    is_conversational=is_conversational,
-                    query_complexity=query_complexity,
-                )
-
-                messages = [{"role": "system", "content": system_prompt}]
-                if context:
-                    messages.extend([
-                        {"role": "user", "content": f"DATASET CONTEXT:\n{context}"},
-                        {"role": "assistant", "content": "I have received the dataset context."},
-                    ])
-                messages.append({"role": "user", "content": prompt})
-
-                try:
-                    pr = _get_byok_provider_router()
-                    result = await pr.call(
-                        provider=provider,
-                        api_key=key_info["api_key"],
-                        model=selected_model,
-                        messages=messages,
-                        temperature=temperature,
-                        max_tokens=max_tokens,
-                        expect_json=expect_json,
-                        base_url=key_info.get("base_url"),
-                    )
-
-                    logger.info(
-                        "BYOK call succeeded: user=%s provider=%s model=%s role=%s",
-                        user_id[:8],
-                        provider,
-                        selected_model,
-                        model_role,
-                    )
-
-                    # Record BYOK usage for analytics (no budget deduction)
-                    await self._record_byok_usage(
-                        user_id=user_id,
-                        provider=provider,
-                        model=selected_model,
-                        model_role=model_role,
-                        prompt=prompt,
-                        max_tokens=max_tokens,
-                    )
-
-                    return result
-
-                except Exception as exc:
-                    logger.warning(
-                        "BYOK call failed for user=%s provider=%s model=%s role=%s: %s",
-                        user_id[:8],
-                        provider,
-                        selected_model,
-                        model_role,
-                        exc,
-                    )
-                    # Try next provider if available, otherwise fall through
-                    continue
-
-        except Exception as exc:
-            logger.warning(
-                "BYOK lookup failed for user=%s role=%s: %s",
-                user_id[:8],
-                model_role,
-                exc,
+        async def _do_call(mt: int, effort: Optional[str] = reasoning_effort):
+            return await _get_byok_provider_router().call(
+                provider=provider,
+                api_key=key_info["api_key"],
+                model=selected_model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=mt,
+                expect_json=expect_json,
+                reasoning_effort=effort,
+                base_url=key_info.get("base_url"),
             )
 
-        # No BYOK key found or all attempts failed — caller falls through to OpenRouter
-        return None
+        # On truncation (finish_reason=length) escalate the completion budget
+        # instead of failing: the reasoning trace can exceed small budgets.
+        # Retries drop reasoning_effort so the budget goes to the actual output.
+        # Prose/intent roles are exempt: a truncated short answer gains nothing
+        # from a bigger budget, and each escalation costs a full LLM round-trip
+        # (observed: narrative_story retrying 4096→8192→16384 = 30s+ of latency).
+        _NO_ESCALATE_ROLES = {
+            "narrative_story",
+            "chart_explanation",
+            "plain_english_explanation",
+            "intent_engine",
+            "rewrite_engine",
+            "conversational",
+        }
+        token_budgets = [max_tokens]
+        if model_role not in _NO_ESCALATE_ROLES:
+            while token_budgets[-1] < BYOK_MAX_TOKENS_CAP:
+                token_budgets.append(min(token_budgets[-1] * 2, BYOK_MAX_TOKENS_CAP))
+
+        provider_result = None
+        last_exc: Optional[Exception] = None
+        for attempt, mt in enumerate(token_budgets):
+            effort = reasoning_effort if attempt == 0 else None
+            try:
+                provider_result = await _do_call(mt, effort)
+                break
+            except Exception as exc:
+                last_exc = exc
+                if "finish_reason=length" not in str(exc):
+                    break  # not a truncation — retrying won't help
+                logger.warning(
+                    "BYOK call hit finish_reason=length at max_tokens=%d for role=%s "
+                    "model=%s (attempt %d/%d) — escalating budget",
+                    mt, model_role, selected_model, attempt + 1, len(token_budgets),
+                )
+        if provider_result is None:
+            logger.error(
+                "BYOK call failed for user=%s provider=%s model=%s role=%s: %s",
+                user_id[:8], provider, selected_model, model_role, last_exc,
+            )
+            raise HTTPException(
+                502,
+                f"The saved {provider} API key could not complete this request: {last_exc}",
+            ) from last_exc
+
+        logger.info(
+            "BYOK call succeeded: user=%s provider=%s model=%s role=%s",
+            user_id[:8], provider, selected_model, model_role,
+        )
+        from llm.providers.types import ProviderResult
+        provider_result = (
+            provider_result
+            if isinstance(provider_result, ProviderResult)
+            else ProviderResult(content=provider_result)
+        )
+        from core.token_budget import count_tokens
+        request_text = "\n".join(str(message.get("content", "")) for message in messages)
+        response_text = (
+            provider_result.content
+            if isinstance(provider_result.content, str)
+            else json.dumps(provider_result.content, ensure_ascii=False)
+        )
+        await self._record_byok_usage(
+            user_id=user_id,
+            provider=provider,
+            model=selected_model,
+            model_role=model_role,
+            prompt=prompt,
+            max_tokens=max_tokens,
+            input_tokens=(
+                provider_result.input_tokens
+                if provider_result.input_tokens is not None
+                else count_tokens(request_text)
+            ),
+            output_tokens=(
+                provider_result.output_tokens
+                if provider_result.output_tokens is not None
+                else count_tokens(response_text)
+            ),
+            usage_source=(
+                "provider_reported"
+                if provider_result.input_tokens is not None
+                and provider_result.output_tokens is not None
+                else "tokenizer_estimate"
+            ),
+            provider_cost_usd=provider_result.cost_usd,
+        )
+        return provider_result.content
 
     async def _try_byok_streaming_call(
         self,
@@ -735,105 +929,87 @@ class LLMRouter:
         temperature: float = 0.7,
         max_tokens: int = 8192,
         correlation_id: str = "",
+        preferred_provider: Optional[str] = None,
+        preferred_model: Optional[str] = None,
     ) -> Any:
         """
-        Attempt to route a streaming call through the user's BYOK API key.
-
-        Returns an async generator if a BYOK key + model is found, or
-        ``None`` if the caller should fall through to OpenRouter streaming.
+        Use the user's saved provider, or return ``None`` only when no key exists.
         """
-        try:
-            task_category = self._resolve_byok_task_category(model_role)
-            task_mapping = settings.BYOK_ROLE_MODEL_MAPPING.get(task_category, {})
-            preferred_models = task_mapping.get("priority", []) + task_mapping.get("fallback", [])
+        selection = await self._select_byok_key_and_model(
+            user_id, model_role, preferred_provider, preferred_model
+        )
+        if selection is None:
+            return None
+        key_info, selected_model = selection
+        provider = key_info["provider"]
+        system_prompt = self._build_system_prompt(
+            self.get_model_for_role(model_role),
+            expect_json=False,
+            is_conversational=True,
+            query_complexity="moderate",
+        )
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt},
+        ]
+        provider_router = _get_byok_provider_router()
 
-            byok_service = _get_byok_service()
-
-            for provider in ("openai", "anthropic", "deepseek", "google"):
-                key_info = await byok_service.get_decrypted_key(user_id, provider)
-                if not key_info:
-                    continue
-
-                user_models = key_info.get("selected_models", [])
-                if not user_models:
-                    continue
-
-                selected_model = None
-                for preferred in preferred_models:
-                    if preferred in user_models:
-                        selected_model = preferred
-                        break
-
-                if not selected_model:
-                    selected_model = user_models[0]
-
-                # Build system prompt + messages (same as non-streaming BYOK)
-                model_config = self.get_model_for_role(model_role)
-                system_prompt = self._build_system_prompt(
-                    model_config,
-                    expect_json=False,
-                    is_conversational=True,  # streaming is always conversational
-                    query_complexity="moderate",
-                )
-                messages = [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": prompt},
-                ]
-
-                try:
-                    pr = _get_byok_provider_router()
-
-                    async def _stream_with_byok():
-                        async for chunk in pr.call_streaming(
+        async def _stream_with_byok():
+            full_response = ""
+            reported_usage = None
+            completed = False
+            async for chunk in provider_router.call_streaming(
+                provider=provider,
+                api_key=key_info["api_key"],
+                model=selected_model,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                base_url=key_info.get("base_url"),
+            ):
+                if chunk.get("type") == "token":
+                    full_response += chunk.get("content", "")
+                elif chunk.get("type") == "done":
+                    completed = True
+                    reported_usage = chunk.get("usage")
+                    chunk = {key: value for key, value in chunk.items() if key != "usage"}
+                elif chunk.get("type") == "error":
+                    if full_response:
+                        await self._record_byok_usage(
+                            user_id=user_id,
                             provider=provider,
-                            api_key=key_info["api_key"],
                             model=selected_model,
-                            messages=messages,
-                            temperature=temperature,
+                            model_role=model_role,
+                            prompt=prompt,
                             max_tokens=max_tokens,
-                            base_url=key_info.get("base_url"),
-                        ):
-                            yield chunk
+                            input_tokens=count_tokens(
+                                "\n".join(str(m.get("content", "")) for m in messages)
+                            ),
+                            response_text=full_response,
+                        )
+                    yield chunk
+                    return
+                yield chunk
+            if completed:
+                await self._record_byok_usage(
+                    user_id=user_id,
+                    provider=provider,
+                    model=selected_model,
+                    model_role=model_role,
+                    prompt=prompt,
+                    max_tokens=max_tokens,
+                    usage=reported_usage,
+                    input_tokens=count_tokens(
+                        "\n".join(str(m.get("content", "")) for m in messages)
+                    ),
+                    response_text=full_response,
+                )
 
-                    logger.info(
-                        "BYOK streaming call: user=%s provider=%s model=%s role=%s",
-                        user_id[:8],
-                        provider,
-                        selected_model,
-                        model_role,
-                    )
-
-                    # Record usage for analytics
-                    await self._record_byok_usage(
-                        user_id=user_id,
-                        provider=provider,
-                        model=selected_model,
-                        model_role=model_role,
-                        prompt=prompt,
-                        max_tokens=max_tokens,
-                    )
-
-                    return _stream_with_byok()
-
-                except Exception as exc:
-                    logger.warning(
-                        "BYOK streaming failed for user=%s provider=%s model=%s: %s",
-                        user_id[:8],
-                        provider,
-                        selected_model,
-                        exc,
-                    )
-                    continue
-
-        except Exception as exc:
-            logger.warning(
-                "BYOK streaming lookup failed for user=%s role=%s: %s",
-                user_id[:8],
-                model_role,
-                exc,
-            )
-
-        return None
+        logger.info(
+            "BYOK streaming call: user=%s provider=%s model=%s role=%s",
+            user_id[:8], provider, selected_model, model_role,
+        )
+        return _stream_with_byok()
 
     async def _record_byok_usage(
         self,
@@ -843,14 +1019,37 @@ class LLMRouter:
         model_role: str,
         prompt: str,
         max_tokens: int,
+        usage: Optional[Dict[str, Any]] = None,
+        input_tokens: Optional[int] = None,
+        output_tokens: Optional[int] = None,
+        usage_source: Optional[str] = None,
+        response_text: str = "",
+        provider_cost_usd: Optional[float] = None,
     ) -> None:
         """Record BYOK usage for analytics (no budget deduction)."""
         if not user_id or not settings.LLM_COST_TRACKING_ENABLED:
             return
         try:
             from core.token_budget import count_tokens
-            input_tokens = count_tokens(prompt)
-            output_tokens = max(1, max_tokens // 2)
+            usage = usage or {}
+            usage_source = usage_source or (
+                "provider_reported"
+                if isinstance(usage.get("input_tokens"), int)
+                and isinstance(usage.get("output_tokens"), int)
+                else "tokenizer_estimate"
+            )
+            input_tokens = (
+                input_tokens
+                if input_tokens is not None
+                else usage.get("input_tokens")
+            )
+            output_tokens = (
+                output_tokens
+                if output_tokens is not None
+                else usage.get("output_tokens")
+            )
+            input_tokens = input_tokens if input_tokens is not None else count_tokens(prompt)
+            output_tokens = output_tokens if output_tokens is not None else count_tokens(response_text)
             await cost_tracker.record_usage(
                 user_id=user_id,
                 model_key=f"byok:{provider}:{model}",
@@ -858,6 +1057,12 @@ class LLMRouter:
                 output_tokens=output_tokens,
                 role=model_role,
                 source="byok",
+                usage_source=usage_source,
+                provider_cost_usd=(
+                    provider_cost_usd
+                    if provider_cost_usd is not None
+                    else usage.get("cost_usd")
+                ),
             )
         except Exception as e:
             logger.warning(f"[BYOK] Failed to record usage: {e}")
@@ -882,6 +1087,7 @@ class LLMRouter:
         is_interactive: Optional[bool] = None,
         instructions_override: Optional[str] = None,
         correlation_id: str = "",
+        return_usage: bool = False,
     ) -> Any:
         """
         Call OpenRouter API with intelligent model selection.
@@ -1002,6 +1208,28 @@ class LLMRouter:
                 )
                 resp.raise_for_status()
                 data = resp.json()
+                # Reasoning models can burn the whole max_tokens budget on the
+                # reasoning trace, returning finish_reason=length with empty
+                # content. Retry with a doubled budget instead of failing.
+                _choice = (
+                    data.get("choices", [{}])[0]
+                    if isinstance(data.get("choices"), list) and data.get("choices")
+                    else {}
+                )
+                _msg = _choice.get("message") or {}
+                if (
+                    _choice.get("finish_reason") == "length"
+                    and not str(_msg.get("content") or "").strip()
+                    and payload["max_tokens"] < 16384
+                    and attempt < max_retries - 1
+                ):
+                    payload["max_tokens"] = min(payload["max_tokens"] * 2, 16384)
+                    logger.warning(
+                        f"OpenRouter finish_reason=length with empty content for "
+                        f"{model_name} — retrying with max_tokens={payload['max_tokens']} "
+                        f"(attempt {attempt + 1}/{max_retries})"
+                    )
+                    continue
                 break  # Success, exit retry loop
 
             except httpx.HTTPStatusError as e:
@@ -1046,6 +1274,34 @@ class LLMRouter:
 
         # Log token usage if available
         usage = data.get("usage", {})
+        input_tokens = usage.get("prompt_tokens") if isinstance(usage, dict) else None
+        output_tokens = usage.get("completion_tokens") if isinstance(usage, dict) else None
+        reported_token_counts = (
+            isinstance(input_tokens, int)
+            and input_tokens >= 0
+            and isinstance(output_tokens, int)
+            and output_tokens >= 0
+        )
+        usage_metadata = {
+            "input_tokens": input_tokens if reported_token_counts else count_tokens(
+                f"{system_prompt}\n{context or ''}\n{prompt}"
+            ),
+            "output_tokens": output_tokens if reported_token_counts else count_tokens(
+                content if isinstance(content, str) else str(content)
+            ),
+            "usage_source": (
+                "provider_reported"
+                if reported_token_counts
+                else "tokenizer_estimate"
+            ),
+            "provider_cost_usd": (
+                usage.get("cost")
+                if isinstance(usage, dict)
+                and isinstance(usage.get("cost"), (int, float))
+                and usage.get("cost") >= 0
+                else None
+            ),
+        }
         if usage:
             logger.info(
                 f"Token usage - Prompt: {usage.get('prompt_tokens')}, Completion: {usage.get('completion_tokens')}, Total: {usage.get('total_tokens')}"
@@ -1055,7 +1311,7 @@ class LLMRouter:
             try:
                 parsed = json.loads(content)
                 logger.info(f"Successfully parsed JSON from {model_name}")
-                return parsed
+                return (parsed, usage_metadata) if return_usage else parsed
             except json.JSONDecodeError as e:
                 logger.error(
                     f"JSON parse failed from {model_name}. Raw content (first 500 chars): {content[:500]}"
@@ -1069,13 +1325,15 @@ class LLMRouter:
                     try:
                         parsed = json.loads(content)
                         logger.info("Successfully extracted JSON from markdown!")
-                        return parsed
+                        return (parsed, usage_metadata) if return_usage else parsed
                     except json.JSONDecodeError:
                         pass
 
-                return {"error": "llm_json_parse_failed", "raw": content[:500]}
+                failed = {"error": "llm_json_parse_failed", "raw": content[:500]}
+                return (failed, usage_metadata) if return_usage else failed
 
-        return (content or "").strip()
+        result = (content or "").strip()
+        return (result, usage_metadata) if return_usage else result
 
     # -----------------------------------------------------------
     # STREAMING OPENROUTER CALL
@@ -1094,6 +1352,9 @@ class LLMRouter:
         user_id: Optional[str] = None,
         instructions_override: Optional[str] = None,
         correlation_id: str = "",
+        preferred_provider: Optional[str] = None,
+        preferred_model: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ):
         """
         Stream tokens from OpenRouter API as an async generator.
@@ -1115,6 +1376,18 @@ class LLMRouter:
         """
         self._ensure_initialized()
 
+        req_override = _llm_request_override.get() or {}
+        if not preferred_provider:
+            preferred_provider = req_override.get("preferred_provider")
+        if not preferred_model:
+            preferred_model = req_override.get("preferred_model")
+        if not reasoning_effort:
+            reasoning_effort = req_override.get("reasoning_effort")
+        if not user_id:
+            user_id = req_override.get("user_id")
+        if not user_id:
+            user_id = _current_user_id.get()
+
         # ════════════════════════════════════════════════════════════════
         # BYOK STREAMING PATH — check if user has a valid API key
         # ════════════════════════════════════════════════════════════════
@@ -1126,6 +1399,8 @@ class LLMRouter:
                 temperature=temperature,
                 max_tokens=max_tokens,
                 correlation_id=correlation_id,
+                preferred_provider=preferred_provider,
+                preferred_model=preferred_model,
             )
             if byok_result is not None:
                 async for event in byok_result:
@@ -1192,6 +1467,7 @@ class LLMRouter:
 
         full_response = ""
         stream_error = None
+        reported_usage = None
 
         # Acquire concurrency slot for the entire stream duration
         await self._acquire_slot(model_name, model_role, interactive_call)
@@ -1214,9 +1490,6 @@ class LLMRouter:
                     }
                     return
 
-                # Estimate input tokens from prompt length
-                total_input_tokens = count_tokens(system_prompt + prompt) or 1
-
                 # Parse Server-Sent Events (SSE) format
                 async for line in response.aiter_lines():
                     if not line or line.startswith(":"):
@@ -1228,11 +1501,36 @@ class LLMRouter:
                         if data_str.strip() == "[DONE]":
                             # Stream complete — strip any JSON wrapper as defense-in-depth
                             cleaned = _strip_json_wrapper(full_response)
-                            yield {"type": "done", "full_response": cleaned}
+                            done_event = {"type": "done", "full_response": cleaned}
+                            if reported_usage:
+                                done_event["usage"] = reported_usage
+                            yield done_event
                             return
 
                         try:
                             data = json.loads(data_str)
+                            usage = data.get("usage")
+                            if isinstance(usage, dict):
+                                prompt_tokens = usage.get("prompt_tokens")
+                                completion_tokens = usage.get("completion_tokens")
+                                if (
+                                    isinstance(prompt_tokens, int)
+                                    and isinstance(completion_tokens, int)
+                                    and prompt_tokens >= 0
+                                    and completion_tokens >= 0
+                                ):
+                                    reported_usage = {
+                                        "input_tokens": prompt_tokens,
+                                        "output_tokens": completion_tokens,
+                                        "usage_source": "provider_reported",
+                                        "provider_cost_usd": (
+                                            usage.get("cost")
+                                            if isinstance(usage.get("cost"), (int, float))
+                                            and math.isfinite(usage.get("cost"))
+                                            and usage.get("cost") >= 0
+                                            else None
+                                        ),
+                                    }
                             choices = data.get("choices", [])
 
                             if choices:
@@ -1251,7 +1549,10 @@ class LLMRouter:
                 if full_response:
                     # Strip any JSON wrapper as defense-in-depth
                     cleaned = _strip_json_wrapper(full_response)
-                    yield {"type": "done", "full_response": cleaned}
+                    done_event = {"type": "done", "full_response": cleaned}
+                    if reported_usage:
+                        done_event["usage"] = reported_usage
+                    yield done_event
 
         except Exception as e:
             logger.error(f"Streaming error: {e}", exc_info=True)
@@ -1263,14 +1564,28 @@ class LLMRouter:
             if user_id and settings.LLM_COST_TRACKING_ENABLED and full_response:
                 try:
                     # Use actual token counting for post-hoc estimation
-                    input_tokens = count_tokens(system_prompt + prompt) or 1
-                    output_tokens = count_tokens(full_response) or 1
+                    input_tokens = (
+                        reported_usage.get("input_tokens")
+                        if reported_usage
+                        else count_tokens(system_prompt + prompt) or 1
+                    )
+                    output_tokens = (
+                        reported_usage.get("output_tokens")
+                        if reported_usage
+                        else count_tokens(full_response) or 1
+                    )
                     await cost_tracker.record_usage(
                         user_id=user_id,
                         model_key=model_key,
                         input_tokens=input_tokens,
                         output_tokens=output_tokens,
                         role=model_role,
+                        usage_source=(reported_usage or {}).get(
+                            "usage_source", "tokenizer_estimate"
+                        ),
+                        provider_cost_usd=(reported_usage or {}).get(
+                            "provider_cost_usd"
+                        ),
                     )
                 except Exception as usage_err:
                     logger.warning(f"[CostTracker] Failed to record streaming usage: {usage_err}")

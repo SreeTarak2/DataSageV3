@@ -532,6 +532,12 @@ class ProjectService:
             beliefs_context=beliefs_context,
         )
 
+        try:
+            from services.metrics.data_agent_levels import record_journey_event
+            record_journey_event("next_question_derived", project_id)
+        except Exception:
+            pass
+
         return {
             "next_question": next_q,
             "decomposition": components,

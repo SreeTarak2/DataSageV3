@@ -4,9 +4,16 @@ import api, { authAPI } from '../services/api';
 import useDatasetStore from './datasetStore';
 import useChatStore from './chatStore';
 import useWorkspaceStore from './workspaceStore';
+import useCanvasStore from './canvasStore';
 import { clearInsightsDataCache } from '../pages/insights/hooks/useInsightsData';
 
-const USER_SCOPED_STORAGE_KEYS = ['dataset-storage', 'signal-chat-store', 'chat-history-storage'];
+const USER_SCOPED_STORAGE_KEYS = [
+    'dataset-storage',
+    'signal-chat-store',
+    'chat-history-storage',
+    'signal-playground-canvas',
+    'signal-chat-model',
+];
 
 /**
  * Determine the storage backend based on the user's "Remember me" preference.
@@ -32,6 +39,12 @@ const clearUserScopedClientState = () => {
         useChatStore.getState().resetState();
     } catch (error) {
         console.warn('Failed to reset chat store:', error);
+    }
+
+    try {
+        useCanvasStore.getState().resetState();
+    } catch (error) {
+        console.warn('Failed to reset playground canvas:', error);
     }
 
     try {
@@ -74,13 +87,27 @@ const useAuthStore = create(
 
                 try {
                     const response = await api.get('/auth/me');
-                    set({ user: response.data, loading: false });
+                    const verifiedUser = response.data;
+
+                    // A browser can retain a valid cookie for a different account
+                    // than the user snapshot currently in storage. Clear every
+                    // account-scoped cache before exposing the newly verified user.
+                    if (
+                        current.user?.id &&
+                        verifiedUser?.id &&
+                        current.user.id !== verifiedUser.id
+                    ) {
+                        clearUserScopedClientState();
+                    }
+
+                    set({ user: verifiedUser, loading: false });
                     return true;
                 } catch (error) {
                     console.error('Session verification failed:', error);
                     const status = error.response?.status;
                     if (status === 401 || status === 403) {
                         // Session expired or invalid — clear local state
+                        clearUserScopedClientState();
                         set({ user: null, loading: false });
                     } else {
                         // Network error or server down — keep user state for offline UX

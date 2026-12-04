@@ -392,7 +392,9 @@ class ChartRenderService:
             # 2. TREND LINE (Linear Regression)
             # ────────────────────────────────────────────────────────────────
             # Only for line, bar, scatter, area charts with enough points
-            if chart_type in ("line", "bar", "scatter", "area", "multi_line") and len(y_values) >= 4:
+            # A regression across unordered bar categories implies an order
+            # that isn't in the data — keep trends for continuous charts.
+            if chart_type in ("line", "scatter", "area", "multi_line") and len(y_values) >= 4:
                 try:
                     import numpy as np
 

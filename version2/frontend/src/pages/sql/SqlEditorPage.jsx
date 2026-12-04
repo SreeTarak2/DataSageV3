@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useParams } from 'react-router-dom';
 import {
   Search, ChevronLeft, ChevronRight,
-  Loader2, Table2, Columns3, Sparkles, Copy, Database, HelpCircle,
+  Loader2, Table2, Columns3, Copy, Database, HelpCircle,
   Plus, X, PanelLeftOpen, PanelLeftClose, FileText
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -12,18 +13,49 @@ import { datasetAPI } from '@/services/api';
 import SqlEditorPanel from '@/components/features/sql/SqlEditorPanel';
 import SqlQueriesSidebar from '@/components/features/sql/SqlQueriesSidebar';
 import SideChatPanel from '@/components/features/chat/SideChatPanel';
+import useProjectStore from '@/store/projectStore';
 
 /**
  * SqlEditorPage — Redesigned Supabase-style Full-page SQL Workspace
  */
 const SqlEditorPage = () => {
-  const { selectedDataset } = useDatasetStore();
+  const { projectId } = useParams();
+  const { selectedDataset, datasets, fetchDatasets, setSelectedDataset } = useDatasetStore();
+  const { current, sources, openProject, loadingProject } = useProjectStore();
+
+  // A project SQL URL is the source of truth for project context. Opening the
+  // project also synchronizes its active source into datasetStore.
+  useEffect(() => {
+    if (projectId && current?.id !== projectId) {
+      openProject(projectId);
+    }
+  }, [projectId, current?.id, openProject]);
+
+  useEffect(() => {
+    if (!datasets || datasets.length === 0) {
+      fetchDatasets();
+    }
+  }, [datasets, fetchDatasets]);
+
+  const projectDatasetIds = projectId
+    ? new Set((sources || [])
+        .filter((source) => source.kind === 'data')
+        .map((source) => source.ref?.dataset_id || source.sync?.dataset_id)
+        .filter(Boolean)
+        .map(String))
+    : null;
+  const availableDatasets = projectDatasetIds
+    ? datasets.filter((dataset) => projectDatasetIds.has(String(dataset.id || dataset._id || dataset.dataset_id)))
+    : datasets;
+  const selectedBelongsToProject = !projectDatasetIds ||
+    (selectedDataset && projectDatasetIds.has(String(selectedDataset.id || selectedDataset._id || selectedDataset.dataset_id)));
 
   // ── Panel & Sidebar layout state ──────────────────────────────────
   const [showQueriesSidebar, setShowQueriesSidebar] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
   const [externalSql, setExternalSql] = useState('');
   const isMobile = typeof window !== 'undefined' && window.innerWidth < 900;
+  const queryStoragePrefix = projectId ? `sql-queries-${projectId}` : 'sql-queries-global';
 
   const handleCloseChat = useCallback(() => {
     setChatOpen(false);
@@ -40,7 +72,7 @@ const SqlEditorPage = () => {
   // ── Queries / Tabs state ──────────────────────────────────────────
   const [queries, setQueries] = useState(() => {
     try {
-      const saved = localStorage.getItem('sql-queries-catalog');
+      const saved = localStorage.getItem(`${queryStoragePrefix}-catalog`);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && parsed.length > 0) return parsed;
@@ -59,7 +91,7 @@ const SqlEditorPage = () => {
   
   const [activeQueryId, setActiveQueryId] = useState(() => {
     try {
-      const savedActive = localStorage.getItem('sql-queries-active-id');
+      const savedActive = localStorage.getItem(`${queryStoragePrefix}-active-id`);
       if (savedActive) return savedActive;
     } catch {}
     return 'default-query';
@@ -72,12 +104,12 @@ const SqlEditorPage = () => {
 
   // Persist queries & active ID
   useEffect(() => {
-    localStorage.setItem('sql-queries-catalog', JSON.stringify(queries));
-  }, [queries]);
+    localStorage.setItem(`${queryStoragePrefix}-catalog`, JSON.stringify(queries));
+  }, [queries, queryStoragePrefix]);
 
   useEffect(() => {
-    localStorage.setItem('sql-queries-active-id', activeQueryId);
-  }, [activeQueryId]);
+    localStorage.setItem(`${queryStoragePrefix}-active-id`, activeQueryId);
+  }, [activeQueryId, queryStoragePrefix]);
 
   useEffect(() => {
     if (selectedDataset?.is_processed) {
@@ -201,7 +233,7 @@ const SqlEditorPage = () => {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowQueriesSidebar(false)}
-            className="fixed inset-0 z-30 bg-black/50 backdrop-blur-xs"
+            className="fixed inset-0 z-30 bg-[var(--bg-overlay)] backdrop-blur-xs"
           />
         )}
 
@@ -233,7 +265,7 @@ const SqlEditorPage = () => {
 
         {/* Column 2: Main Editor Workspace */}
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-primary/5">
-          {selectedDataset && selectedDataset.is_processed ? (
+          {(!projectId || !loadingProject) && selectedBelongsToProject && selectedDataset?.is_processed ? (
             <>
               {/* Tabs Bar */}
               <div className="flex items-center bg-surface border-b border-border h-9 select-none shrink-0 overflow-x-auto studio-scrollbar pr-4">
@@ -337,9 +369,42 @@ const SqlEditorPage = () => {
                 <h2 className="text-sm font-bold text-header tracking-wider mb-2 uppercase">
                   SQL Workbench
                 </h2>
-                <p className="text-xs text-muted/80 leading-relaxed mb-10 max-w-sm mx-auto">
-                  Select a processed dataset from the assets dropdown to initialize the SQL canvas and schema explorer.
+                <p className="text-xs text-muted/80 leading-relaxed mb-6 max-w-sm mx-auto">
+                  Select a processed dataset below to open the SQL editor and schema explorer.
                 </p>
+
+                {availableDatasets && availableDatasets.filter((d) => d.is_processed !== false).length > 0 && (
+                  <div className="max-w-md mx-auto mb-8 space-y-2 text-left">
+                    {availableDatasets
+                      .filter((d) => d.is_processed !== false)
+                      .slice(0, 5)
+                      .map((ds) => {
+                        const dsId = ds.id || ds._id || ds.dataset_id;
+                        return (
+                          <button
+                            key={dsId}
+                            type="button"
+                            onClick={() => setSelectedDataset(ds)}
+                            className="w-full flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-border bg-surface hover:bg-elevated text-xs font-medium text-header transition-colors"
+                          >
+                            <span className="flex items-center gap-2 truncate">
+                              <Database size={13} className="text-accent-primary shrink-0" />
+                              <span className="truncate">{ds.name || ds.original_filename || 'Dataset'}</span>
+                            </span>
+                            <span className="text-[11px] text-secondary shrink-0 tabular-nums">
+                              {(ds.row_count ?? 0).toLocaleString()} rows
+                            </span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+
+                {projectId && !loadingProject && availableDatasets.length === 0 && (
+                  <p className="text-xs text-muted/70 mb-8">
+                    Add a data source to this project before opening SQL.
+                  </p>
+                )}
 
                 {/* 3-Column Steps Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-left">

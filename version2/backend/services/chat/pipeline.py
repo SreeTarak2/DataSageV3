@@ -20,13 +20,72 @@ Flow:
 from __future__ import annotations
 
 import asyncio
+from contextlib import aclosing
 import json
 import logging
 import re
 import time
+
+from bson import ObjectId
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 
 from agents.agent_utils import build_synthesis_snippets
+
+
+def _snippet_budget(query: str) -> int:
+    """Chart requests need real values in the prose (rankings, comparisons),
+    so give the synthesizer a bigger per-observation budget for them."""
+    try:
+        from services.ai.query_rewrite import _is_chart_request
+
+        return 2000 if _is_chart_request(query) else 300
+    except Exception:
+        return 300
+
+
+def _pick_chart_spec(
+    q: str,
+    multi: bool,
+    x_col: str,
+    categorical: List[str],
+    numeric_cols: List[str],
+) -> Tuple[str, List[str]]:
+    """Map query wording + df shape to (chart_type, columns).
+
+    Wording wins first (explicit asks like "heatmap", "funnel"); otherwise
+    fall back to shape-based defaults. Mirrors how production NL2Vis tools
+    combine intent with data structure, but deterministically — the chart
+    type for a given query+shape is always the same.
+    """
+    metrics = [c for c in numeric_cols if c != x_col]
+    first_metric = metrics[0] if metrics else (numeric_cols[0] if numeric_cols else x_col)
+
+    if "correlation" in q and "matrix" in q:
+        return "correlation_matrix", numeric_cols[:8] or [x_col]
+    if "heatmap" in q or ("correlation" in q and "heatmap" in q):
+        if len(categorical) >= 2 and metrics:
+            return "heatmap", [categorical[0], categorical[1], first_metric]
+        # No two categorical axes — fall back to a numeric correlation matrix
+        return "correlation_matrix", numeric_cols[:8] or [x_col]
+    if any(w in q for w in ("box plot", "boxplot", "box chart", "outlier", "quartile", "spread")):
+        return "box_plot", [x_col, first_metric]
+    if any(w in q for w in ("funnel", "conversion", "drop-off", "drop off", "pipeline", "stages")):
+        return "funnel", [x_col, first_metric]
+    if "histogram" in q or "distribution of" in q:
+        return "histogram", [first_metric]
+    if "scatter" in q or "relationship" in q or ("correlation" in q and "between" in q):
+        if len(numeric_cols) >= 2 and numeric_cols[0] != x_col:
+            return "scatter", numeric_cols[:2]
+        return "scatter", [x_col, first_metric]
+    if any(w in q for w in ("pie", "donut", "share of", "proportion", "percentage share")):
+        return "pie", [x_col, first_metric]
+    if "line" in q or "trend" in q or "over time" in q:
+        return ("multi_line" if multi else "line"), [x_col] + metrics[:4]
+    if "stacked" in q:
+        return "stacked_bar", [x_col] + metrics[:4]
+    if multi:
+        return "grouped_bar", [x_col] + metrics[:4]
+    return "bar", [x_col, first_metric]
 from core.config import settings
 from services.chat.context_loader import (
     load_context,
@@ -83,6 +142,9 @@ class ChatPipeline:
         archetype: Optional[str] = None,
         mode: str = "analyst",
         workspace_id: Optional[str] = None,
+        preferred_provider: Optional[str] = None,
+        preferred_model: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> ChatResult:
         """
         Process a non-streaming chat message end-to-end.
@@ -98,6 +160,37 @@ class ChatPipeline:
           8. Quality gate → retry if needed
           9. Save conversation + background tasks
         """
+        from llm.router import set_llm_request_override, reset_llm_request_override
+
+        override_token = set_llm_request_override(
+            preferred_provider=preferred_provider,
+            preferred_model=preferred_model,
+            reasoning_effort=reasoning_effort,
+            user_id=user_id,
+        )
+        try:
+            return await self._process_impl(
+                query=query,
+                dataset_id=dataset_id,
+                user_id=user_id,
+                conversation_id=conversation_id,
+                archetype=archetype,
+                mode=mode,
+                workspace_id=workspace_id,
+            )
+        finally:
+            reset_llm_request_override(override_token)
+
+    async def _process_impl(
+        self,
+        query: str,
+        dataset_id: str,
+        user_id: str,
+        conversation_id: Optional[str] = None,
+        archetype: Optional[str] = None,
+        mode: str = "analyst",
+        workspace_id: Optional[str] = None,
+    ) -> ChatResult:
         start_time = time.monotonic()
         original_query = query.strip()
         query = query.strip()
@@ -110,6 +203,20 @@ class ChatPipeline:
                 response_text=guard.redirect_message,
                 conversation_id=conversation_id,
             )
+
+        # ── Step 1b: Prompt-injection sanitization (before any prompt use) ──
+        # The agent path sanitizes in BaseAgent.run, but the synthesis prompt
+        # interpolates the query directly — sanitize here as well.
+        from services.prompt_injection_guard import sanitize_and_validate
+
+        is_valid, reason, clean_query = sanitize_and_validate(query)
+        if not is_valid:
+            logger.warning(f"[ChatPipeline] Query rejected by injection guard: {reason}")
+            return ChatResult(
+                response_text="I can't process that request. Try rephrasing your question about the data.",
+                conversation_id=conversation_id,
+            )
+        query = clean_query
 
         # ── Step 2: Load context ──
         try:
@@ -185,10 +292,9 @@ class ChatPipeline:
             logger.info(f"[ChatPipeline] Semantic routing blocked as conversational")
             return ChatResult(
                 response_text=(
-                    "I'm a specialized data analytics assistant. I can help with trends, "
-                    "charts, forecasts, correlations, or insights from your dataset.\n\n"
-                    'Try asking: "Show top products by revenue" or '
-                    '"What is the sales trend over time?"'
+                    "I can only answer questions about the data you've uploaded here.\n\n"
+                    'Try asking about a specific column, trend, or chart, for example: '
+                    '"Show revenue by month as a line chart" or "What is the average order value?"'
                 ),
                 conversation_id=context_pkg.conversation_id,
                 query_context=query_ctx,
@@ -213,9 +319,11 @@ class ChatPipeline:
             query=query_ctx.enriched_query,
             observations=observations,
             context_pkg=context_pkg,
+            user_id=user_id,
             archetype=query_ctx.archetype,
             conversation_context=self._build_conversation_context(context_pkg.conversation_messages),
             comparison_resolution=query_ctx.comparison_resolution,
+            is_metadata=(query_ctx.routing == "metadata"),
         )
 
         # ── Normalize response ──
@@ -227,7 +335,9 @@ class ChatPipeline:
             response_text += build_warning_note(cleaning)
 
         # ── Step 7: Quality gate (log only) ──
-        quality = check_response_quality(response_text)
+        quality = check_response_quality(
+            response_text, is_metadata=(query_ctx.routing == "metadata")
+        )
         if not quality["passed"]:
             logger.warning(
                 f"[ChatPipeline] Quality issues: {'; '.join(quality['issues'])}"
@@ -243,6 +353,8 @@ class ChatPipeline:
                 ai_response=response_text,
                 context_pkg=context_pkg,
                 workspace_id=workspace_id,
+                evidence=build_synthesis_snippets(observations, max_chars=4000),
+                show_work=self._build_show_work(observations),
             )
         )
 
@@ -253,12 +365,17 @@ class ChatPipeline:
             f"quality={quality['passed']} | corrections={len(corrections_applied)}"
         )
 
+        show_work = self._build_show_work(observations)
+        chart_payload = await self._build_chart_payload(observations, original_query)
         return ChatResult(
             response_text=response_text,
             conversation_id=context_pkg.conversation_id,
             query_context=query_ctx,
             quality_issues=quality["issues"],
             corrections_applied=corrections_applied,
+            sql=show_work.get("sql") if show_work else None,
+            show_work=show_work,
+            chart_config=chart_payload,
         )
 
     # ── Streaming Path ─────────────────────────────────────────────
@@ -273,6 +390,9 @@ class ChatPipeline:
         mode: str = "analyst",
         skip_persist: bool = False,
         workspace_id: Optional[str] = None,
+        preferred_provider: Optional[str] = None,
+        preferred_model: Optional[str] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """
         Process a streaming chat message end-to-end.
@@ -280,8 +400,59 @@ class ChatPipeline:
         Shares steps 1-5 with process(), then streams synthesis output.
         Quality gate runs at the end (log only — can't regenerate streaming).
         """
+        from llm.router import set_llm_request_override, reset_llm_request_override
+
+        override_token = set_llm_request_override(
+            preferred_provider=preferred_provider,
+            preferred_model=preferred_model,
+            reasoning_effort=reasoning_effort,
+            user_id=user_id,
+        )
+        try:
+            stream = self._process_streaming_impl(
+                query=query,
+                dataset_id=dataset_id,
+                user_id=user_id,
+                conversation_id=conversation_id,
+                archetype=archetype,
+                mode=mode,
+                skip_persist=skip_persist,
+                workspace_id=workspace_id,
+            )
+            async with aclosing(stream):
+                async for event in stream:
+                    yield event
+        finally:
+            reset_llm_request_override(override_token)
+
+    async def _process_streaming_impl(
+        self,
+        query: str,
+        dataset_id: str,
+        user_id: str,
+        conversation_id: Optional[str] = None,
+        archetype: Optional[str] = None,
+        mode: str = "analyst",
+        skip_persist: bool = False,
+        workspace_id: Optional[str] = None,
+    ) -> AsyncGenerator[Dict[str, Any], None]:
         original_query = query.strip()
         query = query.strip()
+
+        # Stage timing: every thinking_step carries ts (wall clock) and
+        # elapsed_ms (since stream start) so the UI can show where time goes.
+        stream_start = time.monotonic()
+        step_counter = [0]
+
+        def _step(label: str) -> Dict[str, Any]:
+            step_counter[0] += 1
+            return {
+                "type": "thinking_step",
+                "label": label,
+                "step": step_counter[0],
+                "ts": time.time(),
+                "elapsed_ms": int((time.monotonic() - stream_start) * 1000),
+            }
 
         # ── Step 1: Off-topic guard ──
         guard = check_off_topic(query)
@@ -291,7 +462,21 @@ class ChatPipeline:
             yield {"type": "done", "conversation_id": conversation_id}
             return
 
+        # ── Step 1b: Prompt-injection sanitization (before any prompt use) ──
+        from services.prompt_injection_guard import sanitize_and_validate
+
+        is_valid, reason, clean_query = sanitize_and_validate(query)
+        if not is_valid:
+            logger.warning(
+                f"[ChatPipeline] Streaming query rejected by injection guard: {reason}"
+            )
+            yield {"type": "token", "content": "I can't process that request. Try rephrasing your question about the data."}
+            yield {"type": "done", "conversation_id": conversation_id}
+            return
+        query = clean_query
+
         # ── Step 2: Load context ──
+        yield _step("Loading your data")
         try:
             context_pkg = await load_context(
                 query, dataset_id, user_id, conversation_id, workspace_id=workspace_id
@@ -348,7 +533,7 @@ class ChatPipeline:
             except Exception as e:
                 logger.warning(f"[ChatPipeline] Correction rewrite failed (non-critical): {e}")
 
-        yield {"type": "thinking_step", "label": "Understanding your question", "step": 1}
+        yield _step("Understanding your question")
 
         # ── Step 4: Query understanding ──
         query_ctx = await self._understand_query(query, context_pkg)
@@ -356,47 +541,85 @@ class ChatPipeline:
         # ── Step 4b: Upgrade RAG context with enriched query ──
         await self._upgrade_rag_with_enriched_query(query_ctx, context_pkg, dataset_id, user_id)
 
+        yield _step(
+            "Checking dataset metadata"
+            if query_ctx.routing == "metadata"
+            else "Planning your analysis"
+        )
+
         # ── Step 5: Routing check ──
         if query_ctx.routing == "conversational":
             yield {"type": "token", "content": (
-                "I'm a specialized data analytics assistant. I can help with trends, "
-                "charts, forecasts, correlations, or insights from your dataset.\n\n"
-                'Try asking: "Show top products by revenue" or '
-                '"What is the sales trend over time?"'
+                "I can only answer questions about the data you've uploaded here.\n\n"
+                'Try asking about a specific column, trend, or chart, for example: '
+                '"Show revenue by month as a line chart" or "What is the average order value?"'
             )}
             yield {"type": "done", "conversation_id": context_pkg.conversation_id}
             return
 
         # ── Step 6: Run ReAct agent (streaming-aware) ──
-        yield {"type": "thinking_step", "label": "Analyzing your data", "step": 2}
+        yield _step("Analyzing your data")
 
         agent = await self._ensure_agent()
         agent_query = query_ctx.enriched_query + self._comparison_agent_hint(query_ctx)
-        agent_result = await agent.run(
-            query=agent_query,
-            dataset_id=dataset_id,
-            user_id=user_id,
-            schema=context_pkg.dataset_context_str,
+
+        # Stream real per-iteration agent progress while run() executes, so the
+        # client sees what the agent is actually doing instead of one frozen step.
+        progress_queue: asyncio.Queue = asyncio.Queue()
+
+        def _agent_progress(label: str, step: int) -> None:
+            step_counter[0] += 1
+            progress_queue.put_nowait(
+                {
+                    "type": "thinking_step",
+                    "label": label,
+                    "step": step_counter[0],
+                    "ts": time.time(),
+                    "elapsed_ms": int((time.monotonic() - stream_start) * 1000),
+                }
+            )
+
+        agent_task = asyncio.create_task(
+            agent.run(
+                query=agent_query,
+                dataset_id=dataset_id,
+                user_id=user_id,
+                schema=context_pkg.dataset_context_str,
+                progress=_agent_progress,
+            )
         )
+        while not agent_task.done():
+            try:
+                yield await asyncio.wait_for(progress_queue.get(), timeout=0.25)
+            except asyncio.TimeoutError:
+                continue
+        while not progress_queue.empty():
+            yield progress_queue.get_nowait()
+        agent_result = agent_task.result()
         observations = agent_result.get("observations", [])
 
         tools_used = agent_result.get("tools_used", [])
         if tools_used:
-            yield {
-                "type": "thinking_step",
-                "label": f"Used: {', '.join(tools_used)}",
-                "step": 3,
-            }
+            yield _step(f"Used: {', '.join(tools_used)}")
+
+        # Emit a real chart when the SQL result warrants one — chat previously
+        # never produced chart_config, so "draw a chart" only ever got prose.
+        chart_payload = await self._build_chart_payload(observations, original_query)
+        if chart_payload:
+            yield {"type": "chart", "chart_config": chart_payload}
 
         # ── Step 7: Stream synthesis ──
+        yield _step("Preparing your answer")
         response_text = ""
         async for chunk in self._synthesize_streaming(
             query=query_ctx.enriched_query,
             observations=observations,
             context_pkg=context_pkg,
+            user_id=user_id,
             archetype=query_ctx.archetype,
             conversation_context=self._build_conversation_context(context_pkg.conversation_messages),
             comparison_resolution=query_ctx.comparison_resolution,
+            is_metadata=(query_ctx.routing == "metadata"),
         ):
             if chunk.get("type") == "token":
                 response_text += chunk.get("content", "")
@@ -414,7 +637,9 @@ class ChatPipeline:
             yield {"type": "token", "content": note}
 
         # ── Quality gate (log only — can't regen streaming) ──
-        quality = check_response_quality(response_text)
+        quality = check_response_quality(
+            response_text, is_metadata=(query_ctx.routing == "metadata")
+        )
         if not quality["passed"]:
             logger.warning(
                 f"[ChatPipeline][Stream] Quality issues: {'; '.join(quality['issues'])}"
@@ -431,8 +656,16 @@ class ChatPipeline:
                     ai_response=response_text,
                     context_pkg=context_pkg,
                     workspace_id=workspace_id,
+                    evidence=build_synthesis_snippets(observations, max_chars=4000),
+                    show_work=self._build_show_work(observations),
                 )
             )
+
+        # Emit the "show work" payload (SQL, row count, provenance) so the
+        # frontend can render a verifiable answer, not just prose.
+        show_work = self._build_show_work(observations)
+        if show_work:
+            yield {"type": "show_work", "show_work": show_work}
 
         yield {"type": "done", "conversation_id": context_pkg.conversation_id}
 
@@ -583,20 +816,306 @@ class ChatPipeline:
                 parts.append(f"{prefix} {content[:200]}")
         return "\n".join(parts) if parts else None
 
+    @staticmethod
+    def _chart_plan(
+        observations: List[Any], query: str
+    ) -> Optional[Tuple[Any, Dict[str, Any]]]:
+        """Pick (result_df, chart_config) from the last successful SQL
+        observation when the answer should include a chart. Sync — the actual
+        rendering is async and happens in _build_chart_payload."""
+        from services.ai.query_rewrite import _is_chart_request
+
+        chart_requested = _is_chart_request(query)
+        for obs in reversed(observations or []):
+            if obs.get("tool") != "sql" or not obs.get("success"):
+                continue
+            res = obs.get("result") or {}
+            data = res.get("data")
+            if not data:
+                continue
+            intent = res.get("render_intent") or {}
+            if not (intent.get("show_chart") or chart_requested):
+                continue
+            if intent.get("response_mode") in ("single_value", "error"):
+                continue
+
+            import polars as pl
+
+            df = pl.DataFrame(data)
+            numeric_cols = [
+                c for c, dt in zip(df.columns, df.dtypes) if dt in pl.NUMERIC_DTYPES
+            ]
+            if not numeric_cols:
+                continue
+            categorical = [c for c in df.columns if c not in numeric_cols]
+            x_col = categorical[0] if categorical else df.columns[0]
+            metric_cols = [c for c in numeric_cols if c != x_col][:4]
+            if not metric_cols:
+                continue
+            q = query.lower()
+            # An explicit single-series type word ("bar chart of X") pins a
+            # single-metric chart even when several numeric columns exist.
+            # Line/trend keep the shape-based multi default (multi_line shows
+            # every metric's trend); multi also comes from multi-wording.
+            explicit_type = any(
+                w in q
+                for w in ("bar", "pie", "donut", "scatter", "heatmap", "funnel", "box", "histogram")
+            )
+            multi = (
+                "multi-series" in q
+                or "multi series" in q
+                or "side by side" in q
+                or (len(metric_cols) >= 2 and not explicit_type)
+            )
+            chart_type, columns = _pick_chart_spec(
+                q, multi, x_col, categorical, numeric_cols
+            )
+            # Guardrails (perceptual limits from NL2Vis research): grouped
+            # bars compress beyond ~10 categories, pie/funnel beyond 8
+            # slices, plain bars beyond ~12 — switch type or top-N instead
+            # of rendering an unreadable chart.
+            n_rows = len(df)
+            note = ""
+            if chart_type == "grouped_bar" and n_rows > 10:
+                chart_type = "multi_line"
+            if chart_type in ("pie", "funnel") and n_rows > 8:
+                df = df.sort(columns[-1], descending=True).head(8)
+                note = f" (top 8 of {n_rows})"
+            elif chart_type in ("bar", "grouped_bar") and n_rows > 12:
+                df = df.sort(columns[-1], descending=True).head(12)
+                note = f" (top 12 of {n_rows})"
+            cfg = {
+                "chart_type": chart_type,
+                "columns": columns,
+                "title": f"Visualization{note}",
+            }
+            return df, cfg
+        return None
+
+    @staticmethod
+    def _manual_chart_payload(df, cfg: Dict[str, Any]) -> Dict[str, Any]:
+        """Dependency-free Plotly payload used when the render service fails —
+        an explicit chart request must never come back chartless."""
+        import polars as pl
+
+        chart_type = cfg.get("chart_type", "bar")
+        title = cfg.get("title", "Visualization")
+        cols = [c for c in (cfg.get("columns") or []) if c in df.columns] or list(df.columns)
+        layout: Dict[str, Any] = {"title": {"text": title}, "showlegend": True}
+
+        if chart_type in ("heatmap", "correlation_matrix"):
+            if chart_type == "heatmap" and len(cols) >= 3:
+                x_col, y_col, z_col = cols[0], cols[1], cols[2]
+                xs = sorted({str(v) for v in df[x_col].to_list()})
+                ys = sorted({str(v) for v in df[y_col].to_list()})
+                lookup = {}
+                for xv, yv, zv in zip(df[x_col].to_list(), df[y_col].to_list(), df[z_col].to_list()):
+                    lookup[(str(xv), str(yv))] = zv
+                z = [[lookup.get((x, y), 0) for x in xs] for y in ys]
+                traces = [{"type": "heatmap", "x": xs, "y": ys, "z": z, "colorscale": "Viridis"}]
+                layout.update({"xaxis": {"title": x_col}, "yaxis": {"title": y_col}})
+            else:
+                num_cols = [
+                    c for c, dt in zip(df.columns, df.dtypes) if dt in pl.NUMERIC_DTYPES
+                ][:10]
+                rows = {
+                    c: [float(v) if v is not None else 0.0 for v in df[c].to_list()]
+                    for c in num_cols
+                }
+
+                def _pearson(a: List[float], b: List[float]) -> float:
+                    n = len(a)
+                    if n == 0:
+                        return 0.0
+                    ma, mb = sum(a) / n, sum(b) / n
+                    da = [x - ma for x in a]
+                    db = [x - mb for x in b]
+                    num = sum(x * y for x, y in zip(da, db))
+                    den = (sum(x * x for x in da) ** 0.5) * (sum(x * x for x in db) ** 0.5)
+                    return num / den if den else 0.0
+
+                z = [[_pearson(rows[a], rows[b]) for b in num_cols] for a in num_cols]
+                traces = [{
+                    "type": "heatmap", "x": num_cols, "y": num_cols, "z": z,
+                    "colorscale": "RdBu", "zmin": -1, "zmax": 1,
+                }]
+            return {"data": traces, "layout": layout}
+
+        if chart_type in ("pie", "donut"):
+            x_col = cols[0]
+            m = cols[1] if len(cols) > 1 else cols[0]
+            labels = [str(v) for v in df[x_col].to_list()]
+            values = df[m].to_list() if m in df.columns else [1] * len(labels)
+            traces = [{
+                "type": "pie", "labels": labels, "values": values,
+                "hole": 0.4 if chart_type == "donut" else 0,
+            }]
+            return {"data": traces, "layout": layout}
+
+        if chart_type == "funnel":
+            x_col = cols[0]
+            m = cols[1] if len(cols) > 1 else cols[0]
+            traces = [{
+                "type": "funnel",
+                "x": [str(v) for v in df[x_col].to_list()],
+                "y": df[m].to_list() if m in df.columns else [],
+            }]
+            layout.update({"xaxis": {"title": x_col}})
+            return {"data": traces, "layout": layout}
+
+        if chart_type in ("box_plot", "violin_plot"):
+            x_col = cols[0]
+            m = cols[1] if len(cols) > 1 else cols[0]
+            t = "box" if chart_type == "box_plot" else "violin"
+            traces = [{
+                "type": t,
+                "x": [str(v) for v in df[x_col].to_list()],
+                "y": df[m].to_list() if m in df.columns else [],
+                "name": m,
+            }]
+            layout.update({"xaxis": {"title": x_col}, "yaxis": {"title": m}})
+            return {"data": traces, "layout": layout}
+
+        if chart_type == "histogram":
+            m = cols[0]
+            vals = [float(v) for v in df[m].to_list() if v is not None]
+            if vals:
+                lo, hi = min(vals), max(vals)
+                bins = 20
+                width = (hi - lo) / bins if hi > lo else 1.0
+                counts = [0] * bins
+                for v in vals:
+                    counts[min(int((v - lo) / width), bins - 1)] += 1
+                centers = [lo + (i + 0.5) * width for i in range(bins)]
+                traces = [{"type": "bar", "x": centers, "y": counts, "name": m}]
+            else:
+                traces = [{"type": "bar", "x": [], "y": []}]
+            layout.update({"xaxis": {"title": m}, "yaxis": {"title": "count"}})
+            return {"data": traces, "layout": layout}
+
+        if chart_type == "scatter":
+            x_col = cols[0]
+            y_col = cols[1] if len(cols) > 1 else cols[0]
+            traces = [{
+                "type": "scatter", "mode": "markers",
+                "x": df[x_col].to_list(),
+                "y": df[y_col].to_list() if y_col in df.columns else [],
+                "name": y_col,
+            }]
+            layout.update({"xaxis": {"title": x_col}, "yaxis": {"title": y_col}})
+            return {"data": traces, "layout": layout}
+
+        # bar / grouped_bar / stacked_bar / line / multi_line / area
+        x_col = cols[0] if cols else df.columns[0]
+        metric_cols = [c for c in cols[1:] if c in df.columns] or [
+            c for c, dt in zip(df.columns, df.dtypes) if dt in pl.NUMERIC_DTYPES and c != x_col
+        ]
+        x_vals = [str(v) for v in df[x_col].to_list()]
+        is_line = "line" in chart_type or chart_type == "area"
+        plotly_type = "scatter" if is_line else "bar"
+        mode = "lines+markers" if is_line else None
+        traces = []
+        for m in metric_cols[:4]:
+            trace = {"x": x_vals, "y": df[m].to_list(), "name": m, "type": plotly_type}
+            if mode:
+                trace["mode"] = mode
+            if chart_type == "area":
+                trace["fill"] = "tozeroy"
+            traces.append(trace)
+        layout.update({
+            "xaxis": {"title": x_col},
+            "yaxis": {"title": ", ".join(metric_cols[:2])},
+            "showlegend": len(traces) > 1,
+        })
+        if chart_type == "stacked_bar":
+            layout["barmode"] = "stack"
+        elif len(traces) > 1 and not is_line:
+            layout["barmode"] = "group"
+        return {"data": traces, "layout": layout}
+
+    async def _build_chart_payload(
+        self, observations: List[Any], query: str
+    ) -> Optional[Dict[str, Any]]:
+        """Render a Plotly chart payload for chat answers that warrant one.
+
+        Chat previously never emitted a chart: render_intent lived inside the
+        sql observation but nothing converted it to a chart_config. Now, when
+        the intent decider says show_chart (or the query is an explicit chart
+        request), we hydrate a real chart from the result rows. Falls back to a
+        manual payload so chart requests never render chartless. Failures
+        never block the prose answer.
+        """
+        try:
+            plan = self._chart_plan(observations, query)
+            if plan is None:
+                return None
+            df, cfg = plan
+            try:
+                from services.charts.chart_render_service import chart_render_service
+
+                payload = await chart_render_service.render_chart_smart(df, cfg, theme="dark")
+                # Multi-series service nests the Plotly payload under "chart"
+                if payload and not payload.get("data") and isinstance(payload.get("chart"), dict):
+                    payload = payload["chart"]
+                if payload and payload.get("data"):
+                    return payload
+            except Exception as e:
+                logger.warning(f"[ChatPipeline] render_chart_smart failed, using manual payload: {e}")
+            return self._manual_chart_payload(df, cfg)
+        except Exception as e:
+            logger.warning(f"[ChatPipeline] chart render failed (non-critical): {e}")
+            return None
+
+    @staticmethod
+    def _build_show_work(observations: List[Any]) -> Optional[Dict[str, Any]]:
+        """Extract the SQL provenance behind an answer from agent observations.
+
+        Prefers the last successful sql observation; falls back to a failed
+        one so honest-failure answers still show the attempted SQL + error.
+        Returns None when no SQL ran (metadata/conversational answers).
+        """
+        failed = None
+        for obs in reversed(observations or []):
+            if obs.get("tool") != "sql":
+                continue
+            res = obs.get("result") or {}
+            if obs.get("success") and res.get("sql"):
+                return {
+                    "sql": res.get("sql"),
+                    "row_count": res.get("row_count"),
+                    "columns": res.get("columns"),
+                    "execution_time_ms": res.get("execution_time_ms"),
+                    "error": res.get("error"),
+                    "render_intent": res.get("render_intent"),
+                }
+            if failed is None:
+                failed = {
+                    "sql": res.get("sql"),
+                    "row_count": 0,
+                    "error": res.get("error") or obs.get("error"),
+                }
+        return failed
+
     async def _synthesize(
         self,
         query: str,
         observations: List[Any],
         context_pkg: ContextPackage,
+        user_id: Optional[str] = None,
         archetype: str = "analyst",
         conversation_context: Optional[str] = None,
         comparison_resolution: Optional[Dict[str, Any]] = None,
+        is_metadata: bool = False,
     ) -> str:
         """Build prompt, call LLM, check quality, retry if needed."""
         if not observations:
-            return "No data available to answer your question."
+            return (
+                "I couldn't run any query for that, so there's no data behind "
+                "this answer. Try rephrasing what you want to see — for example "
+                "'show me stress score by country as a bar chart'."
+            )
 
-        snippets = build_synthesis_snippets(observations, max_chars=300)
+        snippets = build_synthesis_snippets(observations, max_chars=_snippet_budget(query))
         prompt = build_synthesis_prompt(
             query, snippets, archetype,
             conversation_context=conversation_context,
@@ -609,7 +1128,7 @@ class ChatPipeline:
             resp = await llm_router.call(
                 prompt=prompt,
                 model_role="narrative_story",
-                user_id=context_pkg.conversation_id,
+                user_id=user_id,
                 expect_json=False,
                 max_tokens=768,
             )
@@ -620,7 +1139,7 @@ class ChatPipeline:
         response = resp.get("text") if isinstance(resp, dict) else str(resp)
 
         # ── Quality gate with retry ──
-        quality = check_response_quality(response)
+        quality = check_response_quality(response, is_metadata=is_metadata)
         if not quality["passed"]:
             logger.warning(
                 f"[ChatPipeline] Quality failed: {'; '.join(quality['issues'])}"
@@ -636,7 +1155,7 @@ class ChatPipeline:
                 resp2 = await llm_router.call(
                     prompt=fix_prompt,
                     model_role="narrative_story",
-                    user_id=context_pkg.conversation_id,
+                    user_id=user_id,
                     expect_json=False,
                     max_tokens=768,
                 )
@@ -651,16 +1170,25 @@ class ChatPipeline:
         query: str,
         observations: List[Any],
         context_pkg: ContextPackage,
+        user_id: Optional[str] = None,
         archetype: str = "analyst",
         conversation_context: Optional[str] = None,
         comparison_resolution: Optional[Dict[str, Any]] = None,
+        is_metadata: bool = False,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """Stream synthesis output. Quality gate logged at end."""
         if not observations:
-            yield {"type": "token", "content": "No data available to answer your question."}
+            yield {
+                "type": "token",
+                "content": (
+                    "I couldn't run any query for that, so there's no data behind "
+                    "this answer. Try rephrasing what you want to see — for example "
+                    "'show me stress score by country as a bar chart'."
+                ),
+            }
             return
 
-        snippets = build_synthesis_snippets(observations, max_chars=300)
+        snippets = build_synthesis_snippets(observations, max_chars=_snippet_budget(query))
         prompt = build_synthesis_prompt(
             query, snippets, archetype,
             conversation_context=conversation_context,
@@ -675,7 +1203,7 @@ class ChatPipeline:
                 prompt=prompt,
                 model_role="narrative_story",
                 is_conversational=False,
-                user_id=context_pkg.conversation_id,
+                user_id=user_id,
             )
 
         try:
@@ -690,7 +1218,7 @@ class ChatPipeline:
                     yield {"type": "error", "content": chunk.get("content", "")}
                     return
                 elif chunk.get("type") == "done":
-                    quality = check_response_quality(full)
+                    quality = check_response_quality(full, is_metadata=is_metadata)
                     if not quality["passed"]:
                         logger.warning(
                             f"[ChatPipeline][Stream] Quality: {'; '.join(quality['issues'])}"
@@ -712,6 +1240,8 @@ class ChatPipeline:
         ai_response: str,
         context_pkg: ContextPackage,
         workspace_id: Optional[str] = None,
+        evidence: Optional[str] = None,
+        show_work: Optional[Dict[str, Any]] = None,
     ) -> None:
         """
         Save conversation + run background tasks (fire-and-forget).
@@ -740,12 +1270,21 @@ class ChatPipeline:
                     previous_ai_response = m["content"]
                     break
 
-            messages.append({"role": "user", "content": user_message})
+            # Server-assigned message IDs: stable identity across refresh,
+            # tabs, edits and regens (client-generated IDs collide).
+            messages.append({
+                "id": str(ObjectId()),
+                "role": "user",
+                "content": user_message,
+            })
             ai_message = {
+                "id": str(ObjectId()),
                 "role": "ai",
                 "content": ai_response,
                 "confidence": "ai_analysis",
             }
+            if show_work:
+                ai_message["show_work"] = show_work
             messages.append(ai_message)
             await save_conversation(conv["_id"], messages)
 
@@ -762,6 +1301,7 @@ class ChatPipeline:
                 conversation_id=str(conv["_id"]),
                 workspace_id=workspace_id,
                 previous_ai_response=previous_ai_response,
+                evidence=evidence,
             )
         except Exception as e:
             logger.warning(f"[ChatPipeline] Save + background failed: {e}")
@@ -784,6 +1324,7 @@ class ChatPipeline:
         conversation_id: str,
         workspace_id: Optional[str] = None,
         previous_ai_response: str = "",
+        evidence: Optional[str] = None,
     ) -> None:
         """Run background tasks: memory, belief update, reflection, correction capture."""
         if not ai_response or len(ai_response.strip()) < 20:
@@ -811,11 +1352,11 @@ class ChatPipeline:
                 )
             )
 
-            # Passive belief update
+            # Passive belief update (evidence-validated when results are available)
             tasks.append(
                 _task(
                     "belief_update",
-                    self._passive_belief_update(user_id, query, ai_response, dataset_id),
+                    self._passive_belief_update(user_id, query, ai_response, dataset_id, evidence=evidence),
                 )
             )
 
@@ -986,9 +1527,15 @@ class ChatPipeline:
             logger.debug(f"[CorrectionCapture] Correction capture failed (non-critical): {e}")
 
     async def _passive_belief_update(
-        self, user_id: str, query: str, ai_response: str, dataset_id: str = None
+        self, user_id: str, query: str, ai_response: str, dataset_id: str = None,
+        evidence: Optional[str] = None,
     ):
-        """Background task: passively update belief store from a chat interaction."""
+        """Background task: passively update belief store from a chat interaction.
+
+        When ``evidence`` (the SQL + result rows behind the response) is given,
+        candidate beliefs that aren't grounded in it are skipped — this stops
+        hallucinated claims from cascading into future answers via memory.
+        """
         try:
             from agents.belief.belief_store import (
                 get_belief_store,
@@ -998,7 +1545,7 @@ class ChatPipeline:
             belief_store = get_belief_store()
             await PassiveBeliefIngestion.boost_related_beliefs(belief_store, user_id, query)
             await PassiveBeliefIngestion.auto_ingest_from_response(
-                belief_store, user_id, ai_response, dataset_id
+                belief_store, user_id, ai_response, dataset_id, evidence_text=evidence
             )
         except Exception as e:
             logger.debug(f"[ChatPipeline] Belief update failed: {e}")
@@ -1072,9 +1619,14 @@ class ChatPipeline:
             conv = await load_or_create_conversation(conversation_id, user_id, dataset_id)
             messages = conv.get("messages", [])
 
-            messages.append({"role": "user", "content": user_message})
+            messages.append({
+                "id": str(ObjectId()),
+                "role": "user",
+                "content": user_message,
+            })
 
             ai_message = {
+                "id": str(ObjectId()),
                 "role": "ai",
                 "content": ai_response,
                 "confidence": confidence,

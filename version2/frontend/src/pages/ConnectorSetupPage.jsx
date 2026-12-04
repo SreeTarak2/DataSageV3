@@ -67,13 +67,13 @@ const DB_CONFIG = {
 };
 
 const INPUT_CLASSES = {
-  dark: "w-full bg-[#0D0D0F] border border-white/[0.06] rounded-lg py-2.5 px-4 text-sm text-white placeholder:text-gray-650 focus:outline-none focus:border-orange-500/50 focus:ring-1 focus:ring-orange-500/50 transition-all font-sans",
-  light: "w-full bg-white border border-gray-300 rounded-lg py-2.5 px-4 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:border-orange-500/50 focus:ring-1 focus:ring-orange-500/50 transition-all font-sans",
+  dark: "w-full bg-primary border border-[var(--border-hover)] rounded-lg py-2.5 px-4 text-sm text-header placeholder:text-muted focus:outline-none focus:border-accent-primary focus:ring-1 focus:ring-accent-primary/50 transition-all font-sans",
+  light: "w-full bg-surface border border-gray-300 rounded-lg py-2.5 px-4 text-sm text-header placeholder:text-secondary focus:outline-none focus:border-accent-primary focus:ring-1 focus:ring-accent-primary/50 transition-all font-sans",
 };
 
 const LABEL_CLASSES = {
-  dark: "text-xs font-semibold uppercase tracking-wider text-gray-400",
-  light: "text-xs font-semibold uppercase tracking-wider text-gray-600",
+  dark: "text-xs font-semibold uppercase tracking-wider text-secondary",
+  light: "text-xs font-semibold uppercase tracking-wider text-muted",
 };
 
 const ConnectorSetupPage = () => {
@@ -114,7 +114,7 @@ const ConnectorSetupPage = () => {
   const isManage = !!connId && !isGsheets;
 
   const dbType = id === 'postgres' ? 'postgresql' : id === 'mysql' ? 'mysql' : id === 'mongodb' ? 'mongodb' : id === 'supabase' ? 'supabase' : isGsheets ? 'gsheets' : null;
-  const dbInfo = DB_CONFIG[id] || { name: 'Database', defaultPort: '', meta: '', color: 'text-gray-400', bg: 'bg-white/5', docUrl: '' };
+  const dbInfo = DB_CONFIG[id] || { name: 'Database', defaultPort: '', meta: '', color: 'text-secondary', bg: 'bg-surface/5', docUrl: '' };
 
   // Local UI-only state (not shared across components)
   const [sheetUrl, setSheetUrl] = useState('');
@@ -254,12 +254,12 @@ const ConnectorSetupPage = () => {
     return (
       <div className={cn(
         "h-full flex flex-col overflow-hidden relative",
-        isDark ? "bg-[#0D0D0F]" : "bg-gray-50"
+        "bg-primary"
       )}>
         <main className="flex-1 flex items-center justify-center">
           <div className="flex flex-col items-center gap-4">
             <div className="w-6 h-6 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
-            <p className={cn("text-sm", isDark ? "text-gray-400" : "text-gray-500")}>Loading connection...</p>
+            <p className={cn("text-sm", "text-secondary")}>Loading connection...</p>
           </div>
         </main>
       </div>
@@ -271,7 +271,7 @@ const ConnectorSetupPage = () => {
     return (
       <div className={cn(
         "h-full flex flex-col overflow-hidden relative",
-        isDark ? "bg-[#0D0D0F]" : "bg-gray-50"
+        "bg-primary"
       )}>
         <main className="flex-1 flex items-center justify-center p-8">
           <div className="max-w-md text-center space-y-4">
@@ -280,15 +280,15 @@ const ConnectorSetupPage = () => {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
               </svg>
             </div>
-            <h2 className={cn("text-lg font-semibold", isDark ? "text-white" : "text-gray-900")}>
+            <h2 className={cn("text-lg font-semibold", "text-header")}>
               Connection not found
             </h2>
-            <p className={cn("text-sm", isDark ? "text-gray-400" : "text-gray-500")}>
+            <p className={cn("text-sm", "text-secondary")}>
               This saved connection no longer exists or the link is invalid.
             </p>
             <button
               onClick={() => navigate('/app/connectors')}
-              className="px-4 py-2 text-xs font-semibold uppercase tracking-wider rounded-lg bg-orange-600 text-white hover:bg-orange-500 transition-colors cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold uppercase tracking-wider rounded-lg bg-orange-600 text-header hover:bg-orange-500 transition-colors cursor-pointer"
             >
               Back to Connectors
             </button>
@@ -303,10 +303,10 @@ const ConnectorSetupPage = () => {
     const connectionLabel = activeConnection.name || activeConnection.database || dbInfo.name;
     return (
       <div className={cn(
-        "h-full flex flex-col overflow-hidden relative selection:bg-orange-500/20 selection:text-white transition-colors duration-300",
-        isDark ? "bg-[#0D0D0F]" : "bg-gray-50"
+        "h-full flex flex-col overflow-hidden relative selection:bg-accent-primary-light selection:text-header transition-colors duration-300",
+        "bg-primary"
       )}>
-        <div className="absolute top-0 left-1/3 w-[500px] h-[500px] bg-orange-500/[0.02] rounded-full blur-[140px] pointer-events-none animate-pulse-soft" />
+        <div className="absolute top-0 left-1/3 w-[500px] h-[500px] bg-accent-primary/[0.02] rounded-full blur-[140px] pointer-events-none animate-pulse-soft" />
         <main className="flex-1 overflow-y-auto px-6 py-8 md:px-12 lg:px-16">
           <div className="mx-auto max-w-[1200px] space-y-8">
             
@@ -366,11 +366,11 @@ const ConnectorSetupPage = () => {
   // ── Setup mode ──
   return (
     <div className={cn(
-      "h-full flex flex-col overflow-hidden relative selection:bg-orange-500/20 selection:text-white transition-colors duration-300",
-      isDark ? "bg-[#0D0D0F]" : "bg-gray-50"
+      "h-full flex flex-col overflow-hidden relative selection:bg-accent-primary-light selection:text-header transition-colors duration-300",
+      "bg-primary"
     )}>
       {/* Background Ambient Glows */}
-      <div className="absolute top-0 left-1/3 w-[500px] h-[500px] bg-orange-500/[0.02] rounded-full blur-[140px] pointer-events-none animate-pulse-soft" />
+      <div className="absolute top-0 left-1/3 w-[500px] h-[500px] bg-accent-primary/[0.02] rounded-full blur-[140px] pointer-events-none animate-pulse-soft" />
       <div className="absolute bottom-0 right-1/4 w-[400px] h-[400px] bg-orange-500/[0.015] rounded-full blur-[120px] pointer-events-none" />
       
       <main className="flex-1 overflow-y-auto px-6 py-8 md:px-12 lg:px-16">

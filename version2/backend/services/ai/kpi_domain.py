@@ -67,6 +67,7 @@ async def _llm_classify_domain(
     profiles: List[ColumnProfile],
     df: pl.DataFrame,
     business_rules: Optional[List[str]] = None,
+    user_id: Optional[str] = None,
 ) -> tuple[Optional[str], Optional[dict[str, str]]]:
     from services.kpi.templates import ALL_TEMPLATES
 
@@ -177,6 +178,9 @@ Return ONLY valid JSON. No markdown fences. No text before or after."""
             temperature=0.1,
             is_conversational=False,
             max_tokens=800,
+            # Explicit user_id guarantees the user's BYOK key is used even
+            # when this runs in a background task without request context.
+            user_id=user_id,
         )
 
         if isinstance(response, dict) and "domain_id" in response:
@@ -219,8 +223,11 @@ async def _detect_domain_hybrid(
     profiles: List[ColumnProfile],
     df: pl.DataFrame,
     business_rules: Optional[List[str]] = None,
+    user_id: Optional[str] = None,
 ) -> tuple[Optional[str], Optional[dict[str, str]]]:
-    llm_domain, llm_mapping = await _llm_classify_domain(profiles, df, business_rules=business_rules)
+    llm_domain, llm_mapping = await _llm_classify_domain(
+        profiles, df, business_rules=business_rules, user_id=user_id
+    )
 
     if llm_domain:
         logger.info(f"[KPI] LLM selected domain: {llm_domain}")

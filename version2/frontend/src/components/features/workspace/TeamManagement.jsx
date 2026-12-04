@@ -244,7 +244,7 @@ function InviteForm({ onInvite }) {
       <button
         type="submit"
         disabled={inviting}
-        className={cn(btnCls, 'bg-[var(--accent-primary)] text-white hover:opacity-90 disabled:opacity-50')}
+        className={cn(btnCls, 'bg-[var(--accent-primary)] text-header hover:opacity-90 disabled:opacity-50')}
       >
         {inviting ? (
           <Loader2 className="w-4 h-4 animate-spin" />

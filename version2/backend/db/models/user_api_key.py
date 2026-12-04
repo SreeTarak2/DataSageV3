@@ -15,6 +15,7 @@ keys only. A unique index on ``user_id + provider`` prevents duplicate
 key registrations for the same provider.
 """
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional
 
@@ -31,12 +32,116 @@ class _Config:
 
 # ── Supported providers ───────────────────────────────────────────────────
 
-SUPPORTED_PROVIDERS = frozenset({
-    "openai",
-    "anthropic",
-    "deepseek",
-    "google",
-})
+@dataclass(frozen=True)
+class ProviderSpec:
+    """Static configuration for a BYOK provider."""
+
+    label: str
+    base_url: str
+    # Protocol selects the adapter; auth describes credential transport.
+    protocol: str = "openai_compatible"
+    models_endpoint: str = ""
+    # Auth style: "bearer" (OpenAI-compatible), "anthropic", "google_query"
+    auth: str = "bearer"
+    # Keywords used to keep only chat-capable models from the provider list.
+    model_filters: tuple[str, ...] = ()
+    # Curated models used when the provider has no usable /models endpoint.
+    fallback_models: tuple[str, ...] = ()
+
+
+PROVIDER_REGISTRY: dict[str, ProviderSpec] = {
+    "openai": ProviderSpec(
+        label="OpenAI",
+        base_url="https://api.openai.com/v1",
+        models_endpoint="https://api.openai.com/v1/models",
+        model_filters=("gpt", "o1", "o3", "o4"),
+        fallback_models=("gpt-4o", "gpt-4o-mini", "o3-mini", "o4-mini"),
+    ),
+    "anthropic": ProviderSpec(
+        label="Anthropic",
+        base_url="https://api.anthropic.com/v1",
+        protocol="anthropic_messages",
+        models_endpoint="https://api.anthropic.com/v1/models",
+        auth="anthropic",
+        model_filters=("claude",),
+        fallback_models=(
+            "claude-sonnet-4",
+            "claude-haiku-3.5",
+            "claude-fable-5",
+            "claude-opus-5",
+        ),
+    ),
+    "deepseek": ProviderSpec(
+        label="DeepSeek",
+        base_url="https://api.deepseek.com/v1",
+        models_endpoint="https://api.deepseek.com/models",
+        fallback_models=(
+            "deepseek-chat",
+            "deepseek-reasoner",
+            "deepseek-v4-flash",
+            "deepseek-v4-pro",
+        ),
+    ),
+    "google": ProviderSpec(
+        label="Google",
+        base_url="https://generativelanguage.googleapis.com/v1beta",
+        protocol="google_generative",
+        models_endpoint="https://generativelanguage.googleapis.com/v1beta/models",
+        auth="google_query",
+        model_filters=("gemini",),
+        fallback_models=(
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+            "gemini-2.5-flash-lite",
+        ),
+    ),
+    # Mistral exposes an OpenAI-compatible Chat Completions API and a
+    # ``GET /v1/models`` endpoint. Model cards declare chat capability, so
+    # embeddings/fine-tunes are filtered out during discovery.
+    "mistral": ProviderSpec(
+        label="Mistral",
+        base_url="https://api.mistral.ai/v1",
+        models_endpoint="https://api.mistral.ai/v1/models",
+        model_filters=(
+            "mistral",
+            "codestral",
+            "ministral",
+            "magistral",
+            "pixtral",
+            "devstral",
+            "open-",
+        ),
+        fallback_models=(
+            "mistral-large-latest",
+            "mistral-medium-latest",
+            "mistral-small-latest",
+            "codestral-latest",
+            "open-mistral-nemo",
+        ),
+    ),
+    # Z.ai (Zhipu) GLM uses an OpenAI-compatible API at /api/paas/v4.
+    # Its /models endpoint is used when available; otherwise validation
+    # falls back to a minimal chat completion against the curated list.
+    "glm": ProviderSpec(
+        label="GLM (Z.ai)",
+        base_url="https://api.z.ai/api/paas/v4",
+        models_endpoint="https://api.z.ai/api/paas/v4/models",
+        model_filters=("glm",),
+        fallback_models=(
+            "glm-5.3",
+            "glm-5.3-flash",
+            "glm-5.4",
+            "glm-5.2",
+            "glm-4.7",
+            "glm-4.6",
+        ),
+    ),
+}
+
+SUPPORTED_PROVIDERS = frozenset(PROVIDER_REGISTRY)
+
+# Deterministic provider order used by the BYOK router when auto-picking a key.
+PROVIDER_PRIORITY = tuple(PROVIDER_REGISTRY)
 
 
 # ── Create / Update schemas ───────────────────────────────────────────────
@@ -46,7 +151,10 @@ class UserApiKeyCreate(BaseModel):
 
     provider: str = Field(
         ...,
-        description="Provider slug, e.g. 'openai', 'anthropic', 'deepseek', 'google'",
+        description=(
+            "Provider slug, e.g. 'openai', 'anthropic', 'deepseek', 'google', "
+            "'mistral', 'glm'"
+        ),
     )
     api_key: str = Field(
         ...,
@@ -129,55 +237,32 @@ class UserApiKeyResponse(BaseModel):
 #
 
 
-# ── Validation helpers ────────────────────────────────────────────────────
+# ── Derived provider lookups (kept for existing call sites) ───────────────
 
 KNOWN_PROVIDER_MODELS: dict[str, list[str]] = {
-    "openai": [
-        "gpt-4o",
-        "gpt-4o-mini",
-        "o3-mini",
-        "o4-mini",
-    ],
-    "anthropic": [
-        "claude-sonnet-4",
-        "claude-haiku-3.5",
-        "claude-fable-5",
-        "claude-opus-5",
-    ],
-    "deepseek": [
-        "deepseek-chat",
-        "deepseek-reasoner",
-        "deepseek-v4-flash",
-        "deepseek-v4-pro",
-    ],
-    "google": [
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
-        "gemini-2.5-flash-lite",
-    ],
+    slug: list(spec.fallback_models) for slug, spec in PROVIDER_REGISTRY.items()
 }
 
 # Provider API base URLs for direct connections
 PROVIDER_BASE_URLS: dict[str, str] = {
-    "openai": "https://api.openai.com/v1",
-    "anthropic": "https://api.anthropic.com/v1",
-    "deepseek": "https://api.deepseek.com/v1",
-    "google": "https://generativelanguage.googleapis.com/v1beta",
+    slug: spec.base_url for slug, spec in PROVIDER_REGISTRY.items()
 }
 
 # Provider model list API endpoints (returns available models for the key)
 PROVIDER_MODEL_LIST_ENDPOINTS: dict[str, str] = {
-    "openai": "https://api.openai.com/v1/models",
-    "anthropic": "https://api.anthropic.com/v1/models",
-    "deepseek": "https://api.deepseek.com/models",
-    "google": "https://generativelanguage.googleapis.com/v1beta/models",
+    slug: spec.models_endpoint
+    for slug, spec in PROVIDER_REGISTRY.items()
+    if spec.models_endpoint
 }
 
 
 # ── Export ────────────────────────────────────────────────────────────────
 
 __all__ = [
+    "ProviderSpec",
+    "PROVIDER_REGISTRY",
     "SUPPORTED_PROVIDERS",
+    "PROVIDER_PRIORITY",
     "KNOWN_PROVIDER_MODELS",
     "PROVIDER_BASE_URLS",
     "PROVIDER_MODEL_LIST_ENDPOINTS",

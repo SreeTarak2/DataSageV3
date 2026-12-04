@@ -2,6 +2,7 @@ import React, { useRef, useCallback, useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { GripVertical, X, Copy, Expand } from 'lucide-react';
 import useCanvasStore, { CARD_TYPES } from '../../../store/canvasStore';
+import { useTheme } from '../../../store/themeStore';
 import CanvasCardContent from './CanvasCardContent';
 import CardVerticalConfig from './CardVerticalConfig';
 import { cn } from '../../../lib/utils';
@@ -11,6 +12,8 @@ const MIN_HEIGHT = 100;
 const HANDLE_SIZE = 12;
 
 function CanvasCard({ card, isSelected, onSelect, containerRef, zoom }) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
   const updateCard = useCanvasStore((s) => s.updateCard);
   const deleteCard = useCanvasStore((s) => s.deleteCard);
   const duplicateCard = useCanvasStore((s) => s.duplicateCard);
@@ -137,8 +140,12 @@ function CanvasCard({ card, isSelected, onSelect, containerRef, zoom }) {
         opacity: 1,
         scale: 1,
         boxShadow: isSelected
-          ? `0 0 0 2px ${accentColor}, 0 8px 32px rgba(0,0,0,0.4)`
-          : '0 4px 16px rgba(0,0,0,0.25)',
+          ? (isDark
+              ? `0 0 0 2px ${accentColor}, 0 8px 32px rgba(0,0,0,0.45)`
+              : `0 0 0 2px ${accentColor}, 0 12px 28px rgba(15,23,42,0.12)`)
+          : (isDark
+              ? '0 4px 16px rgba(0,0,0,0.28)'
+              : '0 2px 10px rgba(15,23,42,0.07), 0 1px 3px rgba(15,23,42,0.05)'),
       }}
       transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
       className={cn(
@@ -151,8 +158,8 @@ function CanvasCard({ card, isSelected, onSelect, containerRef, zoom }) {
         top: card.y,
         width: card.width,
         height: card.height,
-        background: '#000000',
-        border: `1px solid ${isSelected ? accentColor : 'rgba(255,255,255,0.08)'}`,
+        background: isDark ? '#111113' : 'var(--bg-surface)',
+        border: `1px solid ${isSelected ? accentColor : (isDark ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.12)')}`,
         backdropFilter: 'blur(12px)',
         zIndex: isSelected ? 10 : 1,
         cursor: isDragging ? 'grabbing' : isResizing ? 'nwse-resize' : 'default',
@@ -166,14 +173,16 @@ function CanvasCard({ card, isSelected, onSelect, containerRef, zoom }) {
           isDragging ? 'cursor-grabbing' : 'cursor-grab',
         )}
         style={{
-          borderBottom: `1px solid ${isSelected ? `${accentColor}30` : 'rgba(255,255,255,0.04)'}`,
-          background: isSelected ? `${accentColor}08` : 'transparent',
+          borderBottom: `1px solid ${isSelected ? `${accentColor}30` : 'var(--border)'}`,
+          background: isSelected
+            ? `${accentColor}${isDark ? '12' : '0d'}`
+            : (isDark ? 'rgba(255,255,255,0.02)' : 'rgba(248,250,252,0.85)'),
         }}
         onMouseDown={handleDragStart}
         onDoubleClick={handleDoubleClick}
       >
-        <div className="opacity-0 group-hover:opacity-40 transition-opacity">
-          <GripVertical className="w-3 h-3" style={{ color: 'rgba(255,255,255,0.5)' }} />
+        <div className="opacity-0 group-hover:opacity-60 transition-opacity">
+          <GripVertical className="w-3 h-3" style={{ color: 'var(--text-muted)' }} />
         </div>
 
         {/* Type dot */}
@@ -193,7 +202,7 @@ function CanvasCard({ card, isSelected, onSelect, containerRef, zoom }) {
               onKeyDown={handleTitleKeyDown}
               className="w-full bg-transparent text-xs font-medium outline-none px-1 py-0.5 rounded"
               style={{
-                color: '#f0f2f5',
+                color: 'var(--text-header)',
                 border: `1px solid ${accentColor}50`,
               }}
               onClick={(e) => e.stopPropagation()}
@@ -201,7 +210,7 @@ function CanvasCard({ card, isSelected, onSelect, containerRef, zoom }) {
           ) : (
             <span
               className="block text-xs font-medium truncate"
-              style={{ color: '#d1d5db' }}
+              style={{ color: 'var(--text-header)' }}
               title={card.title}
             >
               {card.title}
@@ -213,17 +222,17 @@ function CanvasCard({ card, isSelected, onSelect, containerRef, zoom }) {
         <div className={cn("flex items-center gap-1 transition-opacity", isSelected ? "opacity-100" : "opacity-0 group-hover:opacity-100")}>
           <button
             onClick={(e) => { e.stopPropagation(); duplicateCard(card.id); }}
-            className="p-1 rounded-md border border-white/10 bg-white/5 hover:bg-white/20 transition-all text-slate-200 hover:text-white"
+            className="p-1 rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] hover:border-[var(--border-hover)] transition-all text-[var(--text-secondary)] hover:text-[var(--text-header)]"
             title="Duplicate Card"
           >
-            <Copy className="w-3.5 h-3.5 text-slate-200" />
+            <Copy className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={(e) => { e.stopPropagation(); deleteCard(card.id); }}
-            className="p-1 rounded-md border border-red-500/30 bg-red-500/15 hover:bg-red-500/30 transition-all text-red-400 hover:text-red-300"
+            className="p-1 rounded-md border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 transition-all text-[var(--accent-error)]"
             title="Delete Card"
           >
-            <X className="w-3.5 h-3.5 text-red-400" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>

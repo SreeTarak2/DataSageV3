@@ -1,0 +1,66 @@
+/* ModernReasoningBlock — Gemini-style thinking indicator */
+
+.mrb__label {
+  color: var(--text-secondary, #a1a1aa);
+}
+
+/* Shimmer sweep across the "Thinking" label while streaming */
+.mrb__shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--text-muted, #71717a) 0%,
+    var(--text-primary, #fafafa) 40%,
+    var(--text-muted, #71717a) 80%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: mrb-shimmer 2.2s linear infinite;
+}
+
+@keyframes mrb-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.mrb__check {
+  color: var(--text-muted, #71717a);
+}
+
+/* Pulsing dot for the in-flight step */
+.mrb__pulse {
+  background: var(--accent-primary, #f97316);
+  animation: mrb-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes mrb-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+.mrb__dur {
+  color: var(--text-muted, #71717a);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mrb__shimmer {
+    animation: none;
+    color: var(--text-secondary, #a1a1aa);
+    background: none;
+  }
+  .mrb__pulse {
+    animation: none;
+  }
+}

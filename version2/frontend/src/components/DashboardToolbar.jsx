@@ -28,7 +28,7 @@ const DashboardToolbar = ({
     const [timeRangeOpen, setTimeRangeOpen] = useState(false);
 
     return (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-3 px-1 py-4 border-b border-slate-800/60">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-3 px-1 py-4 border-b border-border">
             {/* Right: Actions */}
             <div className="flex items-center gap-2">
                 {/* Filter Toggle */}
@@ -40,7 +40,7 @@ const DashboardToolbar = ({
                             "flex items-center gap-2 px-3 py-2 text-sm rounded-lg border transition-all",
                             showFilters
                                 ? "bg-cyan-500/10 border-cyan-500/30 text-cyan-400"
-                                : "bg-slate-800/60 border-slate-700/50 text-slate-400 hover:bg-slate-800 hover:border-slate-600"
+                                : "bg-elevated/60 border-[var(--border-hover)] text-slate-400 hover:bg-active hover:border-slate-600"
                         )}
                     >
                         <Filter className="w-3.5 h-3.5" />
@@ -55,8 +55,8 @@ const DashboardToolbar = ({
                     disabled={isRefreshing}
                     className={cn(
                         "flex items-center gap-2 px-3 py-2 text-sm rounded-lg border transition-all",
-                        "bg-slate-800/60 border-slate-700/50 text-slate-300",
-                        "hover:bg-slate-800 hover:border-slate-600",
+                        "bg-elevated/60 border-[var(--border-hover)] text-primary",
+                        "hover:bg-active hover:border-slate-600",
                         "disabled:opacity-50 disabled:cursor-not-allowed"
                     )}
                     title="Refresh dashboard"

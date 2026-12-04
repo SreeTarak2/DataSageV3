@@ -239,6 +239,9 @@ class IntelligentKPIGenerator:
         max_kpis: int = 6,
         dataset_metadata: Optional[Dict[str, Any]] = None,
         dataset_id: Optional[str] = None,
+        user_id: Optional[str] = None,
+        forced_domain_template_id: Optional[str] = None,
+        deterministic: bool = False,
     ) -> List[Dict[str, Any]]:
         metadata = dict(dataset_metadata or {})  # copy — never mutate caller's dict
         domain = domain or metadata.get("domain_intelligence", {}).get("domain", "general")
@@ -310,7 +313,13 @@ class IntelligentKPIGenerator:
 
         # ── 2. Detect domain ──
         time_col = _find_time_column(df)
-        if is_small_dataset:
+        if forced_domain_template_id:
+            # Cross-filter recomputation: reuse the dataset's already-detected
+            # domain so a filter click never triggers an LLM call.
+            domain_template_id = forced_domain_template_id
+            column_mapping = None
+            logger.info(f"[KPI] Using forced domain template: {domain_template_id}")
+        elif is_small_dataset:
             _, domain_template_id, _ = _compute_domain_scores(profiles)
             column_mapping = None
             if domain_template_id:
@@ -324,9 +333,15 @@ class IntelligentKPIGenerator:
                     f"[KPI] Using cached domain from DatasetMemo: {domain_template_id} "
                     f"(saved LLM call — originally detected via {cached_memo.domain_method})"
                 )
+            elif deterministic:
+                _, domain_template_id, _ = _compute_domain_scores(profiles)
+                column_mapping = None
+                logger.info(
+                    f"[KPI] Deterministic mode: pattern-only domain = {domain_template_id}"
+                )
             else:
                 domain_template_id, column_mapping = await _detect_domain_hybrid(
-                    profiles, df, business_rules=business_rules
+                    profiles, df, business_rules=business_rules, user_id=user_id
                 )
 
         # ── 2b. Build Metric Relationship Graph ──
@@ -487,6 +502,10 @@ class IntelligentKPIGenerator:
                     "subtitle": subtitle,
                     "value": value,
                     "format": fmt,
+                    "percentage_scale": (
+                        "fraction" if fmt == "percentage" and profile.is_bounded_01
+                        else "percentage_points" if fmt == "percentage" else None
+                    ),
                     "icon": icon,
                     "record_count": len(df) - profile.n_nulls,
                     "comparison_value": comparison["comparison_value"] if comparison else None,
@@ -639,6 +658,10 @@ class IntelligentKPIGenerator:
                     "subtitle": _build_subtitle(p, len(df), time_col, domain),
                     "value": value,
                     "format": fmt,
+                    "percentage_scale": (
+                        "fraction" if fmt == "percentage" and p.is_bounded_01
+                        else "percentage_points" if fmt == "percentage" else None
+                    ),
                     "icon": _infer_icon(p),
                     "record_count": len(df) - p.n_nulls,
                     "comparison_value": comparison["comparison_value"] if comparison else None,

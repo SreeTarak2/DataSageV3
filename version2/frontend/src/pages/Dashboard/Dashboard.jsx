@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { BarChart3 } from 'lucide-react';
+import { BarChart3, Network, TrendingUp, TrendingDown } from 'lucide-react';
 import useDatasetStore from '../../store/datasetStore';
 import useDashboardActionStore from '../../store/dashboardActionStore';
 import { useWorkspacePermission } from '../../hooks/useWorkspacePermission';
@@ -16,6 +16,7 @@ import { useCrossFilterHydration } from './hooks/useCrossFilterHydration';
 import { useUrlDashboardState } from './hooks/useUrlDashboardState';
 import { useMetrics } from '../../hooks/useMetrics';
 import { useDataPreview } from './hooks/useDataPreview';
+import { useCorrelation } from './hooks/useCorrelation';
 
 // Components
 import EmptyStates from './components/EmptyStates';
@@ -23,6 +24,7 @@ import DataPreviewTable from './components/DataPreviewTable';
 import LoadingState from './components/LoadingState';
 import { MetricStrip } from '../../components/kpi';
 import DashboardComponent from '../../components/DashboardComponent';
+import CorrelationMatrix from '../../components/features/analysis/CorrelationMatrix';
 import CreateProjectModal from '../../components/features/projects/CreateProjectModal';
 
 // Utils
@@ -86,7 +88,7 @@ const createBentoLayout = (charts) => {
         if (remainingCharts.length === 1) return [12];
         if (remainingCharts.length === 2) {
             if (hasPieDonut) return [8, 4];
-            return [7, 5];
+            return [6, 6];
         }
         if (remainingCharts.length >= 3 && hasPieDonut) {
             const pieIndex = remainingCharts.findIndex(c =>
@@ -134,14 +136,8 @@ const createBentoLayout = (charts) => {
                 });
             });
         } else if (slots === 2) {
-            const scores = rowCharts.map(c => getWidthScore(c));
-            if (scores[0] >= scores[1]) {
-                result.push({ chart: rowCharts[0], span: 7, variant: 'standard' });
-                result.push({ chart: rowCharts[1], span: 5, variant: 'compact' });
-            } else {
-                result.push({ chart: rowCharts[0], span: 5, variant: 'compact' });
-                result.push({ chart: rowCharts[1], span: 7, variant: 'standard' });
-            }
+            result.push({ chart: rowCharts[0], span: 6, variant: 'standard' });
+            result.push({ chart: rowCharts[1], span: 6, variant: 'standard' });
         } else {
             result.push({ chart: rowCharts[0], span: 12, variant: 'featured' });
         }
@@ -153,13 +149,15 @@ const createBentoLayout = (charts) => {
     return result;
 };
 
-const Dashboard = () => {
+const Dashboard = ({ embedded = false }) => {
     const { selectedDataset, activeUpload, isBackendOffline, dashboardConfigs, setDashboardConfig, reprocessDataset, setProcessingDataset, fetchDatasets } = useDatasetStore();
     const { canUploadDataset } = useWorkspacePermission();
     const navigate = useNavigate();
+    const emptyShellClass = embedded ? "py-10 px-6" : "min-h-screen p-6";
 
     // Local UI state
     const [showCreateProjectModal, setShowCreateProjectModal] = useState(false);
+    const [showRelationships, setShowRelationships] = useState(false);
 
     // Custom hooks for data and state management
     const {
@@ -209,6 +207,13 @@ const Dashboard = () => {
         refresh: refreshMetrics,
     } = useMetrics(datasetId);
 
+    // Correlation matrix + strongest variable pairs (Relationships section)
+    const { correlation, loading: correlationLoading } = useCorrelation(datasetId, 12, showRelationships);
+
+    useEffect(() => {
+        setShowRelationships(false);
+    }, [datasetId]);
+
     // Cross-chart filtering and drill-down state (shared with DashboardComponent via the action store)
     const { crossFilters, removeFiltersForField, clearCrossFilter, clearDrillDown, setHierarchies } = useDashboardActionStore();
 
@@ -243,7 +248,11 @@ const Dashboard = () => {
         [aiDashboardConfig]
     );
 
-    const bentoLayout = useMemo(() => createBentoLayout(finalChartItems), [finalChartItems]);
+    // Research on dashboard effectiveness (Tableau, Power BI) recommends
+    // keeping a screen to 2-4 views: one hero, then supporting evidence.
+    const visibleChartItems = useMemo(() => finalChartItems.slice(0, 4), [finalChartItems]);
+
+    const bentoLayout = useMemo(() => createBentoLayout(visibleChartItems), [visibleChartItems]);
 
     const hasChartSection = finalChartItems.length > 0;
 
@@ -302,7 +311,7 @@ const Dashboard = () => {
     if (isUploading || isProcessing) {
         if (hasProcessingFailed) {
             return (
-                <div className="min-h-screen p-6" style={{ backgroundColor: 'var(--bg-primary)' }}>
+                <div className={emptyShellClass} style={{ backgroundColor: 'var(--bg-primary)' }}>
                     <EmptyStates
                         type="processing-failed"
                         selectedDataset={selectedDataset}
@@ -313,7 +322,7 @@ const Dashboard = () => {
             );
         }
         return (
-            <div className="min-h-screen p-6" style={{ backgroundColor: 'var(--bg-primary)' }}>
+            <div className={emptyShellClass} style={{ backgroundColor: 'var(--bg-primary)' }}>
                 <EmptyStates
                     type="processing-dataset"
                     selectedDataset={selectedDataset}
@@ -330,7 +339,7 @@ const Dashboard = () => {
     // No dataset selected
     if (!selectedDataset) {
         return (
-            <div className="min-h-screen p-6" style={{ backgroundColor: 'var(--bg-primary)' }}>
+            <div className={emptyShellClass} style={{ backgroundColor: 'var(--bg-primary)' }}>
                 <EmptyStates
                     type="no-dataset"
                     onUpload={() => setShowCreateProjectModal(true)}
@@ -351,7 +360,7 @@ const Dashboard = () => {
     // Server offline state — PRIORITIZE showing this if backend is unreachable
     if (isBackendOffline && !aiDashboardConfig) {
         return (
-            <div className="min-h-screen p-6" style={{ backgroundColor: 'var(--bg-primary)' }}>
+            <div className={emptyShellClass} style={{ backgroundColor: 'var(--bg-primary)' }}>
                 <EmptyStates
                     type="server-offline"
                     selectedDataset={selectedDataset}
@@ -365,7 +374,7 @@ const Dashboard = () => {
     if (selectedDataset.row_count === 0 || selectedDataset.column_count === 0) {
 
         return (
-            <div className="min-h-screen p-6" style={{ backgroundColor: 'var(--bg-primary)' }}>
+            <div className={emptyShellClass} style={{ backgroundColor: 'var(--bg-primary)' }}>
                 <EmptyStates
                     type="empty-dataset"
                     selectedDataset={selectedDataset}
@@ -386,7 +395,7 @@ const Dashboard = () => {
     // Generation failed and no cached config — show a full-page error with redesign CTA
     if (!aiDashboardConfig && dashboardArtifactStatus === 'failed' && !dashboardLoading && !artifactPreparing) {
         return (
-            <div className="min-h-screen p-6" style={{ backgroundColor: 'var(--bg-primary)' }}>
+            <div className={emptyShellClass} style={{ backgroundColor: 'var(--bg-primary)' }}>
                 <EmptyStates
                     type="generation-failed"
                     selectedDataset={selectedDataset}
@@ -400,7 +409,7 @@ const Dashboard = () => {
     // AI is generating — show full-page preparing state, nothing else
     if (!aiDashboardConfig && (dashboardLoading || artifactPreparing || dashboardArtifactStatus === 'pending' || dashboardArtifactStatus === 'generating')) {
         return (
-            <div className="min-h-screen p-6" style={{ backgroundColor: 'var(--bg-primary)' }}>
+            <div className={emptyShellClass} style={{ backgroundColor: 'var(--bg-primary)' }}>
                 <EmptyStates
                     type="preparing-dashboard"
                     selectedDataset={selectedDataset}
@@ -412,28 +421,9 @@ const Dashboard = () => {
 
     // Main dashboard render
     return (
-        <div className="min-h-full px-4 py-6 sm:px-6 sm:py-8 lg:px-8 space-y-8 sm:space-y-10" style={{ backgroundColor: 'var(--bg-primary)' }}>
-            {/* Period selector */}
-            {availablePeriods.length > 1 && (
-                <select
-                    value={selectedPeriod}
-                    onChange={(e) => setSelectedPeriod(e.target.value)}
-                    className="text-xs rounded-md px-2.5 py-1.5 cursor-pointer transition-colors"
-                    style={{
-                        background: 'var(--bg-elevated)',
-                        color: 'var(--text-secondary)',
-                        border: '1px solid var(--border)',
-                    }}
-                >
-                    {availablePeriods.map(p => (
-                        <option key={p} value={p}>
-                            {PERIOD_LABELS[p] || p}
-                        </option>
-                    ))}
-                </select>
-            )}
-
-            {/* Metrics Strip — KPI cards */}
+        <div className={embedded ? "px-4 py-5 sm:px-6 lg:px-8 space-y-7" : "min-h-full px-4 py-6 sm:px-6 sm:py-8 lg:px-8 space-y-7 sm:space-y-9"} style={{ backgroundColor: 'var(--bg-primary)' }}>
+            {/* Metrics Strip — KPI cards. The period control lives here so the
+                dashboard has one control row instead of a floating dropdown. */}
             <MetricStrip
                 metrics={metrics}
                 loading={metricsLoading}
@@ -447,21 +437,43 @@ const Dashboard = () => {
                         }
                     }));
                 }}
-                maxCards={6}
-                title="Key Metrics"
+                maxCards={4}
+                title={crossFilters?.length ? 'Key Metrics · Filtered' : 'Key Metrics'}
+                trailing={availablePeriods.length > 1 ? (
+                    <select
+                        value={selectedPeriod}
+                        onChange={(e) => setSelectedPeriod(e.target.value)}
+                        aria-label="Metric comparison period"
+                        className="text-[11px] rounded-lg px-2 py-1.5 cursor-pointer transition-colors"
+                        style={{
+                            background: 'var(--bg-elevated)',
+                            color: 'var(--text-secondary)',
+                            border: '1px solid var(--border)',
+                        }}
+                    >
+                        {availablePeriods.map(p => (
+                            <option key={p} value={p}>
+                                {PERIOD_LABELS[p] || p}
+                            </option>
+                        ))}
+                    </select>
+                ) : null}
             />
 
             {/* ─── Chart Grid — Visual Analytics (cross-filtering enabled) ─── */}
             {hasChartSection && (
                 <div className="space-y-4">
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                         <div className="flex items-center gap-2.5">
                             <div className="p-1.5 rounded-lg" style={{ background: 'var(--accent-primary-light)', border: '1px solid var(--border)' }}>
                                 <BarChart3 className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
                             </div>
-                            <span className="text-sm font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>Visual Analytics</span>
+                            <span className="text-sm font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>Visual analytics</span>
                             <span className="px-1.5 py-0.5 rounded-md text-xs font-medium tabular-nums" style={{ background: 'var(--bg-elevated)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }}>
-                                {finalChartItems.length}
+                                {visibleChartItems.length}
+                            </span>
+                            <span className="hidden md:inline text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                                Each view answers a different question
                             </span>
                         </div>
 
@@ -474,7 +486,7 @@ const Dashboard = () => {
                                     <div
                                         key={field}
                                         className="flex items-center gap-1.5 px-2 py-0.5 rounded-md"
-                                        style={{ background: 'rgba(99, 102, 241, 0.1)', border: '1px solid rgba(99, 102, 241, 0.2)' }}
+                                        style={{ background: 'rgba(45, 212, 191, 0.08)', border: '1px solid rgba(45, 212, 191, 0.22)' }}
                                     >
                                         <span className="text-[11px] font-bold" style={{ color: 'var(--text-primary)' }}>
                                             {field !== '__value__' ? `${field}: ` : ''}{values.join(', ')}
@@ -506,11 +518,10 @@ const Dashboard = () => {
                             </div>
                         )}
 
-                        <div className="h-px flex-1" style={{ background: 'linear-gradient(to right, var(--border), transparent)' }} />
                     </div>
 
                     <MotionDiv
-                        className="grid grid-cols-1 lg:grid-cols-12 gap-4"
+                        className="grid grid-cols-1 lg:grid-cols-12 gap-3"
                         variants={{
                             hidden: {},
                             visible: { transition: { staggerChildren: 0.07 } }
@@ -543,6 +554,85 @@ const Dashboard = () => {
                     </MotionDiv>
                 </div>
             )}
+
+            {/* Optional relationship analysis, loaded only when a user opens it. */}
+            <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                        <Network className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+                        <span className="text-[13px] font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>Relationships</span>
+                        <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Correlation across numeric columns</span>
+                    </div>
+                    <button
+                        type="button"
+                        aria-expanded={showRelationships}
+                        onClick={() => setShowRelationships((shown) => !shown)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors hover:bg-white/5"
+                        style={{ color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
+                    >
+                        {showRelationships ? 'Hide matrix' : 'Show matrix'}
+                    </button>
+                </div>
+
+                {showRelationships && (correlationLoading ? (
+                    <div className="grid grid-cols-1 xl:grid-cols-3 gap-4" aria-label="Loading relationship analysis">
+                        <div className="xl:col-span-2 h-[320px] rounded-xl animate-pulse" style={{ background: 'var(--bg-elevated)' }} />
+                        <div className="h-[320px] rounded-xl animate-pulse" style={{ background: 'var(--bg-elevated)' }} />
+                    </div>
+                ) : correlation?.columns?.length >= 2 ? (
+                    <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+                        <div className="xl:col-span-2 min-w-0">
+                            <CorrelationMatrix datasetId={datasetId} data={correlation} title="Variable Relationships" />
+                        </div>
+                        <div className="rounded-xl p-4 flex flex-col" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
+                            <h4 className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--text-secondary)' }}>
+                                Strongest relationships
+                            </h4>
+                            {correlation.top_pairs?.length ? (
+                                <div className="space-y-2.5 overflow-y-auto">
+                                    {correlation.top_pairs.map((pair) => {
+                                        const positive = pair.correlation >= 0;
+                                        return (
+                                            <button
+                                                key={`${pair.column_a}-${pair.column_b}`}
+                                                type="button"
+                                                onClick={() => window.dispatchEvent(new CustomEvent('open-chat-with-query', {
+                                                    detail: { query: `Explain the relationship between ${pair.column_a} and ${pair.column_b} (r = ${pair.correlation}).` }
+                                                }))}
+                                                className="w-full text-left rounded-lg px-3 py-2.5 transition-colors hover:bg-[var(--bg-active)]"
+                                            >
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="text-[12px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                                                        {pair.column_a} × {pair.column_b}
+                                                    </span>
+                                                    <span className="flex items-center gap-1 text-[11px] font-semibold tabular-nums shrink-0" style={{ color: positive ? '#3b82f6' : '#ef4444' }}>
+                                                        {positive ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                                                        {pair.correlation.toFixed(2)}
+                                                    </span>
+                                                </div>
+                                                <div className="mt-2 h-1 rounded-full overflow-hidden" style={{ background: 'var(--bg-elevated)' }}>
+                                                    <div className="h-full rounded-full" style={{ width: `${Math.min(Math.abs(pair.correlation) * 100, 100)}%`, background: positive ? '#3b82f6' : '#ef4444' }} />
+                                                </div>
+                                                <div className="mt-1 text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                                                    {pair.strength} {pair.direction}
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            ) : (
+                                <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                                    No clear numeric relationships were found in this dataset.
+                                </p>
+                            )}
+                        </div>
+                    </div>
+                ) : (
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                        This dataset does not have enough numeric columns for a relationship chart.
+                    </p>
+                ))}
+            </section>
 
             {/* Data Preview Table */}
             <DataPreviewTable

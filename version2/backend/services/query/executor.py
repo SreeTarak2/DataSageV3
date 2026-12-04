@@ -20,10 +20,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 from datetime import datetime
 import json
+import os
+import threading
 
 import duckdb
 import polars as pl
 import pandas as pd
+from fastapi import HTTPException
 
 from llm.router import llm_router
 from core.config import settings
@@ -328,6 +331,81 @@ class QueryExecutor:
         self._max_result_rows = 1000  # Limit result size for safety
         self._sql_repair_agent = SQLRepairAgent(llm_router)
         self._approximate_mode: bool = False  # Toggle for AQP rewrites
+        # Per-dataset DuckDB connections with `data` registered once — avoids
+        # paying the Polars->Pandas dict conversion on every execution
+        # (~6s per call on 300k rows without pyarrow).
+        self._conn_cache: Dict[str, duckdb.DuckDBPyConnection] = {}
+        self._conn_cache_order: List[str] = []  # LRU order of conn cache keys
+        self._conn_cache_lock = threading.Lock()
+        self._max_conn_cache = 3
+        # id(df) -> (df ref, precomputed prompt context) so schema/sample/stats
+        # are computed once per dataframe instead of 2-3x per generation attempt.
+        self._prompt_ctx_cache: Dict[int, Tuple[pl.DataFrame, Dict[str, str]]] = {}
+        self._max_prompt_ctx_cache = 8
+
+    @staticmethod
+    def _data_cache_key(
+        file_path: Optional[str], dataset_id: Optional[str], df: pl.DataFrame
+    ) -> str:
+        if dataset_id:
+            return f"ds:{dataset_id}"
+        if file_path:
+            try:
+                st = os.stat(file_path)
+                return f"file:{file_path}:{st.st_mtime_ns}:{st.st_size}"
+            except OSError:
+                return f"file:{file_path}"
+        return f"df:{id(df)}"
+
+    def _get_data_connection(
+        self,
+        cache_key: str,
+        file_path: Optional[str],
+        df: pl.DataFrame,
+    ) -> duckdb.DuckDBPyConnection:
+        """Return a DuckDB connection with ``data`` registered, cached per
+        dataset so the expensive DataFrame registration happens once."""
+        with self._conn_cache_lock:
+            conn = self._conn_cache.get(cache_key)
+            if conn is not None:
+                # LRU touch
+                self._conn_cache_order.remove(cache_key)
+                self._conn_cache_order.append(cache_key)
+                return conn
+        conn = create_duckdb_connection()
+        self._register_data_view(conn, file_path, df)
+        with self._conn_cache_lock:
+            if cache_key in self._conn_cache:
+                # Raced with another registration — keep the first, close ours
+                conn.close()
+                return self._conn_cache[cache_key]
+            while len(self._conn_cache_order) >= self._max_conn_cache:
+                old_key = self._conn_cache_order.pop(0)
+                old_conn = self._conn_cache.pop(old_key, None)
+                if old_conn is not None:
+                    try:
+                        old_conn.close()
+                    except Exception:
+                        pass
+            self._conn_cache[cache_key] = conn
+            self._conn_cache_order.append(cache_key)
+        return conn
+
+    def _prompt_context(self, df: pl.DataFrame) -> Dict[str, str]:
+        """Schema/sample/stats strings for the LLM prompt, computed once per df."""
+        entry = self._prompt_ctx_cache.get(id(df))
+        if entry is not None and entry[0] is df:
+            return entry[1]
+        ctx = {
+            "schema": self._get_column_schema(df),
+            "sample": self._get_sample_data(df),
+            "stats": self._get_data_stats(df),
+        }
+        if len(self._prompt_ctx_cache) >= self._max_prompt_ctx_cache:
+            oldest = next(iter(self._prompt_ctx_cache))
+            del self._prompt_ctx_cache[oldest]
+        self._prompt_ctx_cache[id(df)] = (df, ctx)
+        return ctx
 
     def _get_column_schema(self, df: pl.DataFrame) -> str:
         """Generate column schema string for LLM prompt."""
@@ -665,6 +743,7 @@ class QueryExecutor:
         query: str,
         df: pl.DataFrame,
         governance_block: Optional[str] = None,
+        dataset_id: Optional[str] = None,
     ) -> Tuple[str, str]:
         """
         Generate SQL from natural language query with ReAct-style retry loop.
@@ -684,18 +763,20 @@ class QueryExecutor:
 
         for attempt in range(1, max_attempts + 1):
             try:
-                # Build comprehensive context for caching
+                # Build comprehensive context for caching (computed once per
+                # dataframe via _prompt_context, not re-derived per call).
+                pctx = self._prompt_context(df)
                 context = f"""
 ## DATASET SCHEMA
 Table name: `data`
 Columns and types:
-{self._get_column_schema(df)}
+{pctx["schema"]}
 
 Sample data (first 5 rows):
-{self._get_sample_data(df)}
+{pctx["sample"]}
 
 ## DATA STATISTICS
-{self._get_data_stats(df)}
+{pctx["stats"]}
 """
 
                 # ESCAPE HATCH: If 2+ consecutive failures, force simple query
@@ -711,9 +792,9 @@ Sample data (first 5 rows):
 
                 allowed_columns = extract_columns_from_df(df)
                 prompt = get_sql_generation_prompt(
-                    column_schema=self._get_column_schema(df),
-                    sample_data=self._get_sample_data(df),
-                    data_stats=self._get_data_stats(df),
+                    column_schema=pctx["schema"],
+                    sample_data=pctx["sample"],
+                    data_stats=pctx["stats"],
                     user_query=query,
                     allowed_columns=allowed_columns,
                     include_context=False,
@@ -762,7 +843,7 @@ Sample data (first 5 rows):
                     continue
 
                 # Try to execute to catch runtime errors
-                result_df, exec_error = self.execute_sql(sql, df)
+                result_df, exec_error = self.execute_sql(sql, df, dataset_id=dataset_id)
                 if exec_error:
                     logger.warning(f"SQL execution failed: {exec_error}")
 
@@ -772,7 +853,7 @@ Sample data (first 5 rows):
                         error_msg=exec_error,
                         df=df,
                         original_query=query,
-                        schema_block=self._get_column_schema(df),
+                        schema_block=pctx["schema"],
                     )
 
                     if repair_result.was_repaired:
@@ -780,7 +861,9 @@ Sample data (first 5 rows):
                             f"[SQLRepairAgent] Repair succeeded via {repair_result.repair_method}"
                         )
                         # Re-execute the repaired SQL
-                        result_df, exec_error = self.execute_sql(repair_result.sql, df)
+                        result_df, exec_error = self.execute_sql(
+                            repair_result.sql, df, dataset_id=dataset_id
+                        )
                         if not exec_error:
                             sql = repair_result.sql
                             logger.info(f"SQL repaired and executed successfully")
@@ -811,6 +894,17 @@ Sample data (first 5 rows):
                 logger.info(f"SQL generated successfully on attempt {attempt}")
                 return sql, ""
 
+            except HTTPException as e:
+                logger.error(
+                    "LLM provider failed during SQL generation (attempt %d, status %s): %s",
+                    attempt,
+                    e.status_code,
+                    e.detail,
+                )
+                # A provider/API failure is not a SQL syntax failure. Repeating
+                # the same prompt against the same unavailable response path
+                # only adds latency and cannot repair the generated SQL.
+                return "", f"LLM provider request failed: {e.detail}"
             except Exception as e:
                 logger.error(f"Error generating SQL (attempt {attempt}): {e}", exc_info=True)
                 error_history.append({"attempt": attempt, "sql": "", "error": str(e)})
@@ -876,6 +970,7 @@ Output ONLY the corrected SQL — nothing else.
         self,
         query: str,
         df: pl.DataFrame,
+        dataset_id: Optional[str] = None,
     ) -> Tuple[str, str]:
         """1-call NLQ→SQL with JSON-mode output, zero separate routing/extraction.
 
@@ -885,9 +980,10 @@ Output ONLY the corrected SQL — nothing else.
         Returns:
             (sql_query, error_message)
         """
-        schema_str = self._get_column_schema(df)
-        sample_str = self._get_sample_data(df)
-        stats_str = self._get_data_stats(df)
+        pctx = self._prompt_context(df)
+        schema_str = pctx["schema"]
+        sample_str = pctx["sample"]
+        stats_str = pctx["stats"]
         relevant_columns = self._filter_relevant_columns(query, df)
 
         prompt = get_direct_sql_prompt(
@@ -921,7 +1017,7 @@ Output ONLY the corrected SQL — nothing else.
             )
             return "", f"SQL validation failed: {msg}"
 
-        result_df, exec_error = self.execute_sql(sql, df)
+        result_df, exec_error = self.execute_sql(sql, df, dataset_id=dataset_id)
         if exec_error:
             error_msg = exec_error
             logger.warning(f"[DirectSQL] DuckDB error on first attempt: {error_msg}")
@@ -936,7 +1032,7 @@ Output ONLY the corrected SQL — nothing else.
             if repair_result.was_repaired:
                 sql_2 = repair_result.sql
                 sql_2 = self._sanitize_sql(sql_2)
-                _, exec_error_2 = self.execute_sql(sql_2, df)
+                _, exec_error_2 = self.execute_sql(sql_2, df, dataset_id=dataset_id)
                 if not exec_error_2:
                     logger.info("[DirectSQL] Repair succeeded on retry")
                     return sql_2, ""
@@ -986,6 +1082,7 @@ Output ONLY the corrected SQL — nothing else.
         sql: str,
         df: pl.DataFrame,
         file_path: Optional[str] = None,
+        dataset_id: Optional[str] = None,
     ) -> Tuple[Optional[pl.DataFrame], str]:
         """
         Execute SQL query against the dataframe using DuckDB.
@@ -1015,15 +1112,14 @@ Output ONLY the corrected SQL — nothing else.
             if not is_valid:
                 return None, f"SQL validation failed: {error}"
 
-            # Create DuckDB connection (in-memory, isolated, resource-governed)
-            conn = create_duckdb_connection()
+            # Reuse the per-dataset connection with ``data`` already registered
+            # (registering once avoids a multi-second Polars->Pandas conversion
+            # per execution). The connection stays open in the LRU cache.
+            conn = self._get_data_connection(
+                self._data_cache_key(file_path, dataset_id, df), file_path, df
+            )
 
             try:
-                # ── Register the ``data`` view ───────────────────────
-                # Uses direct DuckDB file reads for CSV/Parquet (zero Python
-                # memory) and falls back to Polars→Pandas for Excel/JSON.
-                self._register_data_view(conn, file_path, df)
-
                 # Execute with timeout and row limit
                 result_sql = (
                     f"SELECT * FROM ({sql.rstrip(';')}) AS subquery LIMIT {self._max_result_rows}"
@@ -1041,8 +1137,10 @@ Output ONLY the corrected SQL — nothing else.
                     if records
                     else pl.DataFrame({col: pl.Series(col, [], dtype=pl.Utf8) for col in columns})
                 )
-            finally:
-                conn.close()
+            except duckdb.Error:
+                raise
+            # NOTE: conn is intentionally NOT closed — it is owned by the
+            # per-dataset connection cache.
 
             logger.info(f"✅ SQL executed successfully, returned {len(result)} rows")
             return result, ""
@@ -1107,6 +1205,7 @@ Output ONLY the corrected SQL — nothing else.
         sql: str,
         df: pl.DataFrame,
         file_path: Optional[str] = None,
+        dataset_id: Optional[str] = None,
     ) -> Tuple[int, Optional[str]]:
         """
         Estimate the number of rows a SQL query would return using COUNT(*).
@@ -1132,16 +1231,16 @@ Output ONLY the corrected SQL — nothing else.
             # Strip trailing semicolon for wrapping
             clean_sql = sql.strip().rstrip(";")
 
-            conn = create_duckdb_connection()
+            conn = self._get_data_connection(
+                self._data_cache_key(file_path, dataset_id, df), file_path, df
+            )
             try:
-                self._register_data_view(conn, file_path, df)
-
                 count_sql = f"SELECT COUNT(*) AS _cnt FROM ({clean_sql}) AS _subq"
                 cursor = conn.execute(count_sql)
                 row = cursor.fetchone()
                 count = row[0] if row else 0
-            finally:
-                conn.close()
+            except duckdb.Error:
+                raise
 
             return int(count), None
         except duckdb.Error as e:
@@ -1301,6 +1400,11 @@ Output ONLY the corrected SQL — nothing else.
 
         if query_routing == "conversational":
             # Off-topic or chitchat — reject without touching the SQL pipeline
+            try:
+                from services.metrics.data_agent_levels import record_answer_outcome
+                record_answer_outcome("conversational_redirect", dataset_id)
+            except Exception:
+                pass
             guardrail_msg = (
                 "I'm a data analytics assistant. I can help you explore your dataset "
                 "with questions like:\n"
@@ -1326,6 +1430,11 @@ Output ONLY the corrected SQL — nothing else.
 
         if query_routing == "metadata":
             # Answer from schema directly — zero LLM calls, zero SQL execution
+            try:
+                from services.metrics.data_agent_levels import record_answer_outcome
+                record_answer_outcome("metadata_fastpath", dataset_id)
+            except Exception:
+                pass
             columns = df.columns
             n_rows, n_cols = df.shape
             dtypes = {col: str(df[col].dtype) for col in columns}
@@ -1336,6 +1445,32 @@ Output ONLY the corrected SQL — nothing else.
                 f"{col_list}\n\n"
                 "You can ask me to analyze, filter, or visualize any of these fields."
             )
+            # Chart-capability questions ("do we have any multi-series charts
+            # in our data?") get an explicit verdict, not just a column list.
+            try:
+                from services.ai.query_rewrite import _is_chart_capability_question
+
+                if _is_chart_capability_question(query):
+                    numeric_cols = [c for c in columns if df.schema[c].is_numeric()]
+                    cat_cols = [c for c in columns if not df.schema[c].is_numeric()]
+                    if cat_cols and numeric_cols:
+                        series = numeric_cols[:2]
+                        chart_note = (
+                            "\n\n**Chart capability:** yes — including multi-series charts. "
+                            f"Plot {', '.join(series)} as separate series grouped by "
+                            f"**{cat_cols[0]}** (or any other categorical column)."
+                        )
+                    elif numeric_cols:
+                        chart_note = (
+                            f"\n\n**Chart capability:** yes for single-series charts over "
+                            f"{len(numeric_cols)} numeric column(s); multi-series needs a "
+                            "categorical column to group by."
+                        )
+                    else:
+                        chart_note = "\n\n**Chart capability:** no numeric columns to plot."
+                    response += chart_note
+            except Exception as e:
+                logger.warning(f"[IntentClassifier] Chart capability note failed: {e}")
             logger.info(
                 f"[IntentClassifier] Metadata fast-path: answered schema question "
                 f"({n_cols} cols) without SQL in <1ms"
@@ -1386,15 +1521,25 @@ Output ONLY the corrected SQL — nothing else.
                 f"{', '.join(resolution_result.resolved_metrics.keys())}"
             )
         elif resolution_result and resolution_result.unresolved_terms:
-            logger.debug(
-                f"📐 No governed definitions found for: "
-                f"{', '.join(resolution_result.unresolved_terms)}"
+            # Surface unresolved terms loudly — proceeding silently is how
+            # queries end up aggregating the wrong columns.
+            logger.warning(
+                f"📐 Unresolved metric terms (no governed definition, proceeding "
+                f"with raw columns): {', '.join(resolution_result.unresolved_terms)}"
             )
 
         # ── Step 2: Generate SQL (with governance context) ────────
 
         logger.info(f"🔄 Generating SQL for query: {query[:50]}...")
-        sql, sql_error = await self.generate_sql(query, df, governance_block=governance_block)
+        sql, sql_error = await self.generate_sql(
+            query, df, governance_block=governance_block, dataset_id=dataset_id
+        )
+
+        try:
+            from services.metrics.data_agent_levels import record_answer_outcome
+            record_answer_outcome("sql_failed" if sql_error else "sql_ok", dataset_id)
+        except Exception:
+            pass
 
         if sql_error:
             return {
@@ -1413,7 +1558,9 @@ Output ONLY the corrected SQL — nothing else.
         # instead of running a potentially heavy query.
         threshold = settings.MAX_ROWS_WARNING_THRESHOLD
         if threshold > 0:
-            estimated_rows, est_error = self._estimate_row_count(sql, df, file_path=file_path)
+            estimated_rows, est_error = self._estimate_row_count(
+                sql, df, file_path=file_path, dataset_id=dataset_id
+            )
             if estimated_rows > threshold:
                 logger.warning(
                     "[RowCount] Query would return %d rows (threshold=%d) — returning warning",
@@ -1452,7 +1599,9 @@ Output ONLY the corrected SQL — nothing else.
 
         # Step 3: Execute SQL
         logger.info(f"⚡ Executing SQL: {sql_for_execution[:100]}...")
-        result_df, exec_error = self.execute_sql(sql_for_execution, df, file_path=file_path)
+        result_df, exec_error = self.execute_sql(
+            sql_for_execution, df, file_path=file_path, dataset_id=dataset_id
+        )
 
         if exec_error:
             # Try to provide helpful feedback

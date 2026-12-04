@@ -12,7 +12,6 @@ All decrypted keys are returned ONLY to the caller (via ``get_decrypted_key``)
 and are NEVER exposed through list/get response APIs.
 """
 
-import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -20,12 +19,12 @@ from uuid import uuid4
 
 import httpx
 
-from core.config import settings
 from db.database import get_database
 from db.models.user_api_key import (
-    SUPPORTED_PROVIDERS,
     PROVIDER_BASE_URLS,
-    PROVIDER_MODEL_LIST_ENDPOINTS,
+    PROVIDER_REGISTRY,
+    ProviderSpec,
+    SUPPORTED_PROVIDERS,
     UserApiKeyCreate,
     UserApiKeyResponse,
     UserApiKeyUpdate,
@@ -252,6 +251,35 @@ class APIKeyService:
             "key_id": doc["_id"],
         }
 
+    async def get_active_decrypted_keys(self, user_id: str) -> list[dict[str, Any]]:
+        """Return active keys for routing, failing closed on decryption errors."""
+        db = get_database()
+        keys = []
+        async for doc in db.user_api_keys.find(
+            {"user_id": user_id, "is_active": True}
+        ):
+            provider = doc.get("provider", "")
+            try:
+                api_key = decrypt_api_key(doc["encrypted_key"])
+            except Exception as exc:
+                logger.error(
+                    "Failed to decrypt active %s key for user %s: %s",
+                    provider,
+                    user_id[:8],
+                    exc,
+                )
+                raise APIKeyServiceError(
+                    f"Could not decrypt the saved {provider or 'provider'} API key"
+                ) from exc
+            keys.append({
+                "api_key": api_key,
+                "provider": provider,
+                "selected_models": doc.get("selected_models", []),
+                "base_url": doc.get("base_url") or PROVIDER_BASE_URLS.get(provider),
+                "key_id": doc["_id"],
+            })
+        return keys
+
     # ── Public: CRUD ─────────────────────────────────────────────────────
 
     async def list_keys(self, user_id: str) -> list[UserApiKeyResponse]:
@@ -424,56 +452,188 @@ class APIKeyService:
               - ``error``: str | None (human-readable error on failure)
         """
         client = _get_http()
+        spec = PROVIDER_REGISTRY.get(provider)
+
+        if spec is None:
+            return {"valid": False, "models": [], "error": "Unsupported provider"}
 
         try:
-            if provider == "openai":
-                return await self._test_openai(client, api_key)
-            elif provider == "anthropic":
-                return await self._test_anthropic(client, api_key)
-            elif provider == "deepseek":
-                return await self._test_deepseek(client, api_key)
-            elif provider == "google":
-                return await self._test_google(client, api_key)
-            else:
-                return {"valid": False, "models": [], "error": "Unsupported provider"}
+            if spec.auth == "anthropic":
+                return await self._test_anthropic(client, api_key, spec)
+            if spec.auth == "google_query":
+                return await self._test_google(client, api_key, spec)
+            return await self._test_openai_compatible(client, provider, api_key, spec)
         except httpx.TimeoutException:
             return {
                 "valid": False,
                 "models": [],
-                "error": f"{provider} API timed out. Check your network or try again.",
+                "error": f"{spec.label} API timed out. Check your network or try again.",
             }
         except Exception as exc:
             logger.warning("Key validation failed for %s: %s", provider, exc)
             return {"valid": False, "models": [], "error": str(exc)}
 
-    async def _test_openai(self, client: httpx.AsyncClient, api_key: str) -> dict:
-        """Validate an OpenAI API key by listing models."""
+    async def _test_openai_compatible(
+        self,
+        client: httpx.AsyncClient,
+        provider: str,
+        api_key: str,
+        spec: ProviderSpec,
+    ) -> dict:
+        """
+        Validate a key for an OpenAI-compatible provider.
+
+        Most providers expose ``GET /models``. Some (notably GLM) do not
+        guarantee that endpoint, so when it is missing we validate with a
+        minimal chat completion instead and return the curated model list.
+        """
         resp = await client.get(
-            PROVIDER_MODEL_LIST_ENDPOINTS["openai"],
+            spec.models_endpoint,
             headers={"Authorization": f"Bearer {api_key}"},
         )
+
         if resp.status_code == 200:
-            data = resp.json()
-            all_models = [m["id"] for m in data.get("data", [])]
-            # Filter to chat models relevant to our platform
-            relevant = [
-                m for m in all_models
-                if any(kw in m for kw in ("gpt", "o1", "o3", "o4"))
-            ]
-            return {"valid": True, "models": relevant or all_models, "error": None}
-        elif resp.status_code in (401, 403):
-            return {"valid": False, "models": [], "error": "Invalid or unauthorized API key"}
-        else:
+            try:
+                payload = resp.json()
+            except ValueError:
+                payload = None
+
+            # Some OpenAI-compatible providers return HTTP 200 with an
+            # error envelope (e.g. invalid key or exhausted balance).
+            if isinstance(payload, dict) and payload.get("error"):
+                return {
+                    "valid": False,
+                    "models": [],
+                    "error": f"{spec.label}: {self._error_message(payload)}",
+                }
+
+            models = self._extract_chat_models(payload, spec)
+            if models:
+                return {"valid": True, "models": models, "error": None}
+
+            # Key is valid but no usable model list was returned.
+            return await self._validate_via_chat(provider, api_key, spec)
+
+        if resp.status_code in (401, 403):
             return {
                 "valid": False,
                 "models": [],
-                "error": f"OpenAI returned HTTP {resp.status_code}: {resp.text[:200]}",
+                "error": "Invalid or unauthorized API key",
             }
 
-    async def _test_anthropic(self, client: httpx.AsyncClient, api_key: str) -> dict:
+        if resp.status_code in (404, 405):
+            return await self._validate_via_chat(provider, api_key, spec)
+
+        return {
+            "valid": False,
+            "models": [],
+            "error": f"{spec.label} returned HTTP {resp.status_code}: {resp.text[:200]}",
+        }
+
+    @staticmethod
+    def _extract_chat_models(payload: Any, spec: ProviderSpec) -> list[str]:
+        """Extract chat-capable model IDs from a provider model-list response."""
+        if isinstance(payload, list):
+            items = payload
+        elif isinstance(payload, dict):
+            items = payload.get("data") or payload.get("models") or []
+        else:
+            return []
+
+        if not isinstance(items, list):
+            return []
+
+        # Mistral-style model cards declare chat capability explicitly.
+        # Embedding and moderation models must not be offered for chat.
+        has_capabilities = any(
+            isinstance(item, dict) and "capabilities" in item for item in items
+        )
+        if has_capabilities:
+            ids = [
+                item.get("id", "")
+                for item in items
+                if isinstance(item, dict)
+                and item.get("capabilities", {}).get("completion_chat", False)
+            ]
+        else:
+            ids = [
+                item.get("id") or item.get("name", "")
+                for item in items
+                if isinstance(item, dict)
+            ]
+
+        ids = [model_id for model_id in ids if model_id]
+        if spec.model_filters:
+            filtered = [
+                model_id
+                for model_id in ids
+                if any(keyword in model_id.lower() for keyword in spec.model_filters)
+            ]
+            if filtered:
+                ids = filtered
+
+        return ids
+
+    @staticmethod
+    def _error_message(payload: dict) -> str:
+        """Flatten a provider error envelope into a readable string."""
+        error = payload.get("error")
+        if isinstance(error, dict):
+            return error.get("message") or str(error)
+        return str(error)
+
+    async def _validate_via_chat(
+        self,
+        provider: str,
+        api_key: str,
+        spec: ProviderSpec,
+    ) -> dict:
+        """
+        Validate a key by making a minimal chat completion.
+
+        Used for OpenAI-compatible providers without a usable model-list
+        endpoint (GLM) and as a fallback when discovery returns nothing.
+        """
+        # Lazy import — provider adapters import config, and this keeps the
+        # service usable in isolation (e.g. unit tests).
+        from llm.providers import provider_router
+
+        errors: list[str] = []
+        for model in spec.fallback_models[:4]:
+            try:
+                await provider_router.call(
+                    provider=provider,
+                    api_key=api_key,
+                    model=model,
+                    messages=[{"role": "user", "content": "Reply with OK."}],
+                    temperature=0.0,
+                    max_tokens=5,
+                    base_url=spec.base_url,
+                )
+                return {
+                    "valid": True,
+                    "models": list(spec.fallback_models),
+                    "error": None,
+                }
+            except Exception as exc:
+                errors.append(f"{model}: {exc}")
+
+        detail = errors[-1] if errors else "no models configured"
+        return {
+            "valid": False,
+            "models": [],
+            "error": f"Could not validate {spec.label} key with any known model ({detail})",
+        }
+
+    async def _test_anthropic(
+        self,
+        client: httpx.AsyncClient,
+        api_key: str,
+        spec: ProviderSpec,
+    ) -> dict:
         """Validate an Anthropic API key by listing models."""
         resp = await client.get(
-            PROVIDER_MODEL_LIST_ENDPOINTS["anthropic"],
+            spec.models_endpoint,
             headers={
                 "x-api-key": api_key,
                 "anthropic-version": "2023-06-01",
@@ -481,14 +641,24 @@ class APIKeyService:
         )
         if resp.status_code == 200:
             data = resp.json()
-            all_models = [m["id"] for m in data.get("data", [])] if isinstance(data.get("data"), list) else []
+            all_models = (
+                [m["id"] for m in data.get("data", [])]
+                if isinstance(data.get("data"), list)
+                else []
+            )
             if not all_models and isinstance(data, dict):
                 # Some Anthropic versions return model IDs differently
                 all_models = [data.get("id")] if data.get("id") else []
-            relevant = [m for m in all_models if "claude" in m.lower()]
+            relevant = [
+                model_id
+                for model_id in all_models
+                if any(keyword in model_id.lower() for keyword in spec.model_filters)
+            ]
             return {"valid": True, "models": relevant or all_models, "error": None}
         elif resp.status_code in (401, 403):
             return {"valid": False, "models": [], "error": "Invalid or unauthorized API key"}
+        elif resp.status_code in (404, 405):
+            return await self._validate_via_chat("anthropic", api_key, spec)
         else:
             return {
                 "valid": False,
@@ -496,40 +666,32 @@ class APIKeyService:
                 "error": f"Anthropic returned HTTP {resp.status_code}: {resp.text[:200]}",
             }
 
-    async def _test_deepseek(self, client: httpx.AsyncClient, api_key: str) -> dict:
-        """Validate a DeepSeek API key by listing models (OpenAI-compatible)."""
-        resp = await client.get(
-            PROVIDER_MODEL_LIST_ENDPOINTS["deepseek"],
-            headers={"Authorization": f"Bearer {api_key}"},
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            all_models = [m["id"] for m in data.get("data", [])]
-            return {"valid": True, "models": all_models, "error": None}
-        elif resp.status_code in (401, 403):
-            return {"valid": False, "models": [], "error": "Invalid or unauthorized API key"}
-        else:
-            return {
-                "valid": False,
-                "models": [],
-                "error": f"DeepSeek returned HTTP {resp.status_code}: {resp.text[:200]}",
-            }
-
-    async def _test_google(self, client: httpx.AsyncClient, api_key: str) -> dict:
+    async def _test_google(
+        self,
+        client: httpx.AsyncClient,
+        api_key: str,
+        spec: ProviderSpec,
+    ) -> dict:
         """Validate a Google Gemini API key by listing models."""
         resp = await client.get(
-            f"{PROVIDER_MODEL_LIST_ENDPOINTS['google']}?key={api_key}",
+            f"{spec.models_endpoint}?key={api_key}",
         )
         if resp.status_code == 200:
             data = resp.json()
             all_models = [m["name"] for m in data.get("models", [])]
-            # Strip "models/" prefix from model names (e.g., "models/gemini-2.5-flash" → "gemini-2.5-flash")
+            # Strip "models/" prefix (e.g. "models/gemini-2.5-flash" → "gemini-2.5-flash")
             all_models = [m.replace("models/", "", 1) for m in all_models]
             # Filter to Gemini chat models
-            relevant = [m for m in all_models if "gemini" in m.lower()]
+            relevant = [
+                model_id
+                for model_id in all_models
+                if any(keyword in model_id.lower() for keyword in spec.model_filters)
+            ]
             return {"valid": True, "models": relevant or all_models, "error": None}
         elif resp.status_code in (401, 403):
             return {"valid": False, "models": [], "error": "Invalid or unauthorized API key"}
+        elif resp.status_code in (404, 405):
+            return await self._validate_via_chat("google", api_key, spec)
         else:
             return {
                 "valid": False,

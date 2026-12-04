@@ -1,5 +1,5 @@
 import React, { memo, useState } from 'react';
-import { Play, Sparkles, MessageSquare, Wrench, Loader2 } from 'lucide-react';
+import { Play, Code2, MessageSquare, Wrench, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -41,7 +41,7 @@ const ToolbarButton = memo(({
         'sql-editor-btn flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150',
         'focus:outline-none focus:ring-1 focus:ring-accent-primary/40',
         variant === 'primary' && [
-          'bg-accent-primary text-white hover:bg-accent-primary-hover',
+          'bg-accent-primary text-header hover:bg-accent-primary-hover',
           'shadow-lg shadow-accent-primary/20',
           'disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none',
         ],
@@ -123,7 +123,7 @@ const SqlEditorToolbar = memo(({
         {/* Generate button — opens inline input */}
         <div className="relative">
           <ToolbarButton
-            icon={Sparkles}
+            icon={Code2}
             label="Generate"
             onClick={() => setShowGenerateInput(!showGenerateInput)}
             disabled={!onGenerate}
@@ -134,7 +134,6 @@ const SqlEditorToolbar = memo(({
           {showGenerateInput && (
             <div className="absolute top-full left-0 mt-1.5 z-50 w-80 p-2 rounded-lg bg-surface border border-border shadow-2xl shadow-black/30 animate-in fade-in slide-in-from-top-2 duration-150">
               <div className="flex items-center gap-2">
-                <Sparkles size={14} className="text-accent-primary shrink-0" />
                 <input
                   autoFocus
                   value={generateDescription}
@@ -146,7 +145,7 @@ const SqlEditorToolbar = memo(({
                 <button
                   onClick={handleGenerateSubmit}
                   disabled={!generateDescription.trim()}
-                  className="p-1.5 rounded-md bg-accent-primary text-white disabled:opacity-30 hover:bg-accent-primary-hover transition-colors"
+                  className="p-1.5 rounded-md bg-accent-primary text-header disabled:opacity-30 hover:bg-accent-primary-hover transition-colors"
                 >
                   <Play size={12} />
                 </button>

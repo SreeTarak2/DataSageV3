@@ -21,17 +21,19 @@ class BaseRenderer(ABC):
 
     def __init__(self):
         """Initialize with default colors and settings"""
+        # Modern categorical ramp (matches the frontend MULTI_SERIES_COLORS so
+        # backend-rendered and fallback charts use the same series colors).
         self.default_colors = [
-            "#1f77b4",  # Blue
-            "#ff7f0e",  # Orange
-            "#2ca02c",  # Green
-            "#d62728",  # Red
-            "#9467bd",  # Purple
-            "#8c564b",  # Brown
-            "#e377c2",  # Pink
-            "#7f7f7f",  # Gray
-            "#bcbd22",  # Yellow-green
-            "#17becf",  # Cyan
+            "#6366f1",  # Indigo
+            "#06b6d4",  # Cyan
+            "#10b981",  # Emerald
+            "#f59e0b",  # Amber
+            "#ef4444",  # Red
+            "#ec4899",  # Pink
+            "#8b5cf6",  # Violet
+            "#14b8a6",  # Teal
+            "#f97316",  # Orange
+            "#84cc16",  # Lime
         ]
 
     @abstractmethod
@@ -116,7 +118,10 @@ class BaseRenderer(ABC):
         Returns:
             List of x-axis values
         """
-        x_col = spec.encoding.get("x_axis", {}).get("column")
+        encoding = spec.encoding or {}
+        x_col = encoding.get("x")
+        if not x_col and isinstance(encoding.get("x_axis"), dict):
+            x_col = encoding["x_axis"].get("column")
         if not x_col or x_col not in df.columns:
             return list(range(len(df)))
 

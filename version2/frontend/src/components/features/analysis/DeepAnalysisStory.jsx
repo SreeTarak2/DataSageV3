@@ -5,7 +5,6 @@ import {
     Search,
     BarChart2,
     CheckCircle2,
-    Sparkles,
     AlertCircle,
     TrendingUp,
     ArrowRight,
@@ -22,7 +21,7 @@ const ThinkingState = ({ onComplete }) => {
         { id: 'planner', label: 'PLANNER: Scanning dataset schema & generating hypotheses...', icon: BrainCircuit, color: 'text-orange-400' },
         { id: 'analyst', label: 'ANALYST: Running statistical regression & correlation checks...', icon: Search, color: 'text-blue-400' },
         { id: 'critic', label: 'CRITIC: Validating P-values & Effect Sizes...', icon: AlertCircle, color: 'text-amber-400' },
-        { id: 'novelty', label: 'NOVELTY FILTER: Checking Long-Term Memory for known facts...', icon: Sparkles, color: 'text-pink-400' },
+        { id: 'novelty', label: 'NOVELTY FILTER: Checking Long-Term Memory for known facts...', icon: CheckCircle2, color: 'text-pink-400' },
         { id: 'synthesizer', label: 'SYNTHESIZER: Compiling narrative & visualizations...', icon: BookOpen, color: 'text-emerald-400' }
     ];
 
@@ -62,21 +61,21 @@ const ThinkingState = ({ onComplete }) => {
                                     scale: isActive ? 1.02 : 1
                                 }}
                                 className={`flex items-center gap-4 p-4 rounded-lg border transition-all ${isActive
-                                        ? 'bg-white/5 border-ocean/50 shadow-[0_0_15px_rgba(0,240,255,0.1)]'
+                                        ? 'bg-[var(--bg-active)] border-ocean/50 shadow-[0_0_15px_rgba(0,240,255,0.1)]'
                                         : isCompleted
                                             ? 'bg-transparent border-transparent'
                                             : 'bg-transparent border-transparent'
                                     }`}
                             >
-                                <div className={`p-2 rounded-full ${isActive ? 'bg-ocean/20 animate-pulse' : isCompleted ? 'bg-emerald-500/10' : 'bg-white/5'
+                                <div className={`p-2 rounded-full ${isActive ? 'bg-ocean/20 animate-pulse' : isCompleted ? 'bg-emerald-500/10' : 'bg-[var(--bg-active)]'
                                     }`}>
                                     {isCompleted ? (
                                         <CheckCircle2 className="w-5 h-5 text-emerald-400" />
                                     ) : (
-                                        <Icon className={`w-5 h-5 ${isActive ? step.color : 'text-gray-500'}`} />
+                                        <Icon className={`w-5 h-5 ${isActive ? step.color : 'text-muted'}`} />
                                     )}
                                 </div>
-                                <span className={`text-sm font-mono ${isActive ? 'text-pearl font-bold' : isCompleted ? 'text-gray-400' : 'text-gray-600'}`}>
+                                <span className={`text-sm font-mono ${isActive ? 'text-pearl font-bold' : isCompleted ? 'text-secondary' : 'text-muted'}`}>
                                     {step.label}
                                 </span>
                                 {isActive && (
@@ -128,7 +127,7 @@ const DeepAnalysisStory = ({ analysisResult, isLoading }) => {
     // BUT: ThinkingState has fixed timers. 
 
     return (
-        <div className="w-full h-full relative overflow-y-auto scrollbar-thin scrollbar-thumb-ocean/20 scrollbar-track-transparent bg-black/40">
+        <div className="w-full h-full relative overflow-y-auto scrollbar-thin scrollbar-thumb-ocean/20 scrollbar-track-transparent bg-[var(--bg-overlay)]">
             <AnimatePresence mode="wait">
                 {(showThinking || isLoading) ? (
                     <motion.div
@@ -149,7 +148,7 @@ const DeepAnalysisStory = ({ analysisResult, isLoading }) => {
                         className="p-6 md:p-10 max-w-4xl mx-auto space-y-12"
                     >
                         {/* Header Section */}
-                        <div className="border-b border-white/10 pb-8">
+                        <div className="border-b border-[var(--border-hover)] pb-8">
                             <div className="flex items-center gap-2 mb-4">
                                 <span className="px-2 py-1 bg-ocean/10 border border-ocean/30 rounded text-[10px] text-ocean tracking-widest font-bold uppercase">
                                     DEEP ANALYSIS REPORT
@@ -179,8 +178,8 @@ const DeepAnalysisStory = ({ analysisResult, isLoading }) => {
                                 <div className="grid grid-cols-1 gap-8">
                                     {analysisResult.charts.map((chart, idx) => (
                                         <GlassPanel key={idx} className="p-1 border border-white/5 bg-black/20 overflow-hidden">
-                                            <div className="p-4 border-b border-white/5 flex justify-between items-center bg-white/5">
-                                                <h3 className="font-bold text-sm tracking-wide text-gray-200">
+                                            <div className="p-4 border-b border-white/5 flex justify-between items-center bg-[var(--bg-active)]">
+                                                <h3 className="font-bold text-sm tracking-wide text-primary">
                                                     FIG {idx + 1}. {chart.insight_type?.toUpperCase()}
                                                 </h3>
                                                 <div className="flex gap-2">
@@ -201,7 +200,7 @@ const DeepAnalysisStory = ({ analysisResult, isLoading }) => {
                                                     style={{ width: '100%', height: '100%' }}
                                                 />
                                             </div>
-                                            <div className="p-4 text-sm text-gray-400 italic bg-black/20">
+                                            <div className="p-4 text-sm text-secondary italic bg-black/20">
                                                 {chart.description}
                                             </div>
                                         </GlassPanel>
@@ -212,7 +211,7 @@ const DeepAnalysisStory = ({ analysisResult, isLoading }) => {
 
                         {/* Summary / Stats Footprint */}
                         {analysisResult?.stats && (
-                            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-8 border-t border-white/10 opacity-60">
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-8 border-t border-[var(--border-hover)] opacity-60">
                                 <div>
                                     <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Insights Found</div>
                                     <div className="text-xl font-mono text-ocean">{analysisResult.insights?.length || 0}</div>
@@ -225,7 +224,7 @@ const DeepAnalysisStory = ({ analysisResult, isLoading }) => {
                                 </div>
                                 <div>
                                     <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Boring Filtered</div>
-                                    <div className="text-xl font-mono text-gray-400">{analysisResult.boring_filtered || 0}</div>
+                                    <div className="text-xl font-mono text-secondary">{analysisResult.boring_filtered || 0}</div>
                                 </div>
                             </div>
                         )}
@@ -236,9 +235,9 @@ const DeepAnalysisStory = ({ analysisResult, isLoading }) => {
                                 initial={{ opacity: 0, y: 12 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 transition={{ delay: 0.6 }}
-                                className="mt-10 pt-8 border-t border-white/[0.06]"
+                                className="mt-10 pt-8 border-t border-[var(--border-hover)]"
                             >
-                                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-5 rounded-xl bg-white/[0.02] border border-white/[0.06]">
+                                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-5 rounded-xl bg-white/[0.02] border border-[var(--border-hover)]">
                                     <div className="flex items-center gap-3">
                                         <div className="w-9 h-9 rounded-lg bg-ocean/10 border border-ocean/20 flex items-center justify-center">
                                             <BrainCircuit className="w-4.5 h-4.5 text-ocean" />

@@ -31,6 +31,7 @@ from api.api_keys.schemas import (
     KeyValidationResponse,
 )
 from core.config import settings
+from db.models.user_api_key import PROVIDER_REGISTRY
 from services.api_keys import api_key_service
 from services.api_keys.service import (
     APIKeyServiceError,
@@ -55,6 +56,17 @@ def _check_byok_enabled():
 
 
 # ── Discovery ─────────────────────────────────────────────────────────────
+
+@router.get("/providers")
+async def list_supported_providers():
+    """Return safe provider metadata from the shared backend registry."""
+    _check_byok_enabled()
+    return {
+        "providers": [
+            {"id": provider_id, "label": spec.label}
+            for provider_id, spec in PROVIDER_REGISTRY.items()
+        ]
+    }
 
 @router.post("/discover", response_model=KeyDiscoveryResponse)
 async def discover_models(

@@ -210,7 +210,7 @@ const InsightFeedback = ({
                             ${isCompact ? 'p-1' : 'px-1 py-0.5'}
                             ${selected === 'up'
                                 ? 'text-emerald-400'
-                                : 'text-zinc-500 hover:text-emerald-400 hover:bg-zinc-800/60'
+                                : 'text-muted hover:text-emerald-400 hover:bg-active/60'
                             }
                             ${selected && selected !== 'up' ? 'pointer-events-none' : 'cursor-pointer'}
                         `}
@@ -229,7 +229,7 @@ const InsightFeedback = ({
                             className="
                                 absolute bottom-full left-1/2 -translate-x-1/2 mb-2
                                 px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap
-                                bg-[#111827] text-slate-100 border border-slate-500/70
+                                bg-[#111827] text-header border border-slate-500/70
                                 opacity-0 group-hover/fb:opacity-100 pointer-events-none
                                 transition-opacity duration-200 z-[120]
                                 shadow-2xl shadow-black/60
@@ -264,7 +264,7 @@ const InsightFeedback = ({
                             ${isCompact ? 'p-1' : 'px-1 py-0.5'}
                             ${selected === 'down'
                                 ? 'text-amber-400'
-                                : 'text-zinc-500 hover:text-amber-400 hover:bg-zinc-800/60'
+                                : 'text-muted hover:text-amber-400 hover:bg-active/60'
                             }
                             ${selected && selected !== 'down' ? 'pointer-events-none' : 'cursor-pointer'}
                         `}
@@ -283,7 +283,7 @@ const InsightFeedback = ({
                             className="
                                 absolute bottom-full left-1/2 -translate-x-1/2 mb-2
                                 px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap
-                                bg-[#111827] text-slate-100 border border-slate-500/70
+                                bg-[#111827] text-header border border-slate-500/70
                                 opacity-0 group-hover/fb:opacity-100 pointer-events-none
                                 transition-opacity duration-200 z-[120]
                                 shadow-2xl shadow-black/60
@@ -313,7 +313,7 @@ const InsightFeedback = ({
                             shadow-2xl shadow-black/50 p-3
                         "
                     >
-                        <p className="text-[11px] font-semibold text-slate-300 mb-2.5 tracking-wide uppercase">
+                        <p className="text-[11px] font-semibold text-primary mb-2.5 tracking-wide uppercase">
                             What's wrong?
                         </p>
                         <div className="flex flex-col gap-1">
@@ -326,7 +326,7 @@ const InsightFeedback = ({
                                         transition-colors duration-100 text-left
                                         ${selectedReason === reason.value
                                             ? 'bg-ocean/15 text-ocean'
-                                            : 'text-slate-300 hover:bg-white/5'
+                                            : 'text-primary hover:bg-[var(--bg-active)]'
                                         }
                                     `}
                                 >
@@ -356,7 +356,7 @@ const InsightFeedback = ({
                                     placeholder="Tell us more..."
                                     className="
                                         w-full px-2.5 py-1.5 rounded-md text-xs
-                                        bg-white/5 border border-slate-600/50
+                                        bg-[var(--bg-active)] border border-slate-600/50
                                         text-slate-200 placeholder-slate-500
                                         focus:outline-none focus:border-ocean/50
                                         transition-colors duration-100

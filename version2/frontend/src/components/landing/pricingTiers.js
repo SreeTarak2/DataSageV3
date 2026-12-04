@@ -1,4 +1,4 @@
-// Shared pricing tier data — single source of truth for the landing section
+// Shared pricing tier data - single source of truth for the landing section
 // and the /pricing page.
 export const TIERS = [
   {
@@ -28,7 +28,8 @@ export const TIERS = [
     features: [
       'Everything in Free',
       'Live database connectors (Postgres, MySQL, MongoDB, Supabase)',
-      'dlt-powered SaaS connectors (Stripe, Zendesk, Shopify…)',
+      'dlt-powered SaaS connectors (Stripe, Zendesk, Shopify, and more)',
+
       'SQL editor with history & sharing',
       'Belief store & team memory',
       'Scheduled reports & proactive alerts',

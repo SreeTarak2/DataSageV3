@@ -117,7 +117,7 @@ class OverlayRenderer(BaseRenderer):
 
             # Step 4: Extract x-axis data
             x_col = spec.encoding.get("x")
-            x_data = self._extract_x_axis_data(df, x_col)
+            x_data = self._extract_x_axis_data(df, spec)
 
             # Step 5: Build traces (one per metric)
             traces = []
@@ -208,17 +208,17 @@ class OverlayRenderer(BaseRenderer):
                 "data": traces,
                 "layout": layout
             }
-            figure = self._post_process(figure, spec)
+            figure = await self._post_process(figure, spec)
 
             # Step 11: Add metadata
-            figure["metadata"] = {
+            figure.setdefault("metadata", {}).update({
                 "renderer": "overlay",
                 "series_count": len(traces),
                 "data_points_per_series": len(x_data),
                 "has_nulls": self._detect_nulls(df, y_roles),
                 "render_time_ms": (datetime.now(timezone.utc).replace(tzinfo=None) - render_start).total_seconds() * 1000,
                 "mode": self.trace_mode
-            }
+            })
 
             logger.info(
                 f"Overlay render complete: {len(traces)} series, "

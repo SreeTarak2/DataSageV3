@@ -7,10 +7,10 @@
  * AI messages: markdown content, charts, tables, SQL actions,
  *   transparency indicators, follow-up suggestions, and feedback.
  */
-import React, { memo } from 'react';
+import React, { memo, useState, useRef, useEffect } from 'react';
 import {
   BarChart3, RefreshCw, ChevronDown, ChevronUp, ChevronRight,
-  Code2, Layers, ArrowRight, Pen,
+  Code2, Layers, ArrowRight, Pen, MoreVertical, Download, Link2,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
@@ -22,6 +22,7 @@ import InsightFeedback from '@/components/features/feedback/InsightFeedback';
 import CopyButton from '@/components/features/chat/CopyButton';
 import QueryResultTable from '@/components/features/chat/QueryResultTable';
 import ModernReasoningBlock from '@/components/features/chat/ModernReasoningBlock';
+import ShowWorkBlock from '@/components/features/chat/ShowWorkBlock';
 import Logo from '@/components/common/Logo';
 import { formatTime, msgVariants } from '@/components/features/chat/chatUtils';
 
@@ -32,8 +33,29 @@ const ChatMessage = memo(({
   onRerun, onSuggestionClick, followUpOverride, msgMeta,
   onEditSql, isDismissed, onInsertSql, onPinToCanvas,
   onEditStart, isEditing, editContent, onEditChange, onEditSubmit, onEditCancel,
+  onShareChart,
   versions = [], currentVersionIndex = 0, onVersionSwitch, onRegenerate,
 }) => {
+  // Chart header "…" export menu (PNG / SVG live under the three dots)
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef(null);
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onDocMouseDown = (e) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) setExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocMouseDown);
+    return () => document.removeEventListener('mousedown', onDocMouseDown);
+  }, [exportMenuOpen]);
+
+  const chartExportId = `chat-${msg?.id ?? 'msg'}`;
+  const handleChartExport = (format) => {
+    setExportMenuOpen(false);
+    window.dispatchEvent(new CustomEvent('chart-export-action', {
+      detail: { chartId: chartExportId, format },
+    }));
+  };
+
   // ── User message ────────────────────────────────────────────
   if (isUser) {
     return (
@@ -104,7 +126,9 @@ const ChatMessage = memo(({
 
   const hasChart = msg.chart_config
     && msg.chart_config.data?.length > 0
-    && msg.chart_config.data.some(t => t.x?.length > 0 || t.y?.length > 0);
+    && msg.chart_config.data.some(
+      t => t.x?.length > 0 || t.y?.length > 0 || t.values?.length > 0 || t.z?.length > 0
+    );
   const hasTable = msg.result_table && msg.result_table.rows?.length > 0;
   const chartError = msg.chart_config?.data?.[0]?.error;
 
@@ -122,6 +146,11 @@ const ChatMessage = memo(({
         </div>
 
         <div className="chat-ai-body group relative">
+          {/* Reasoning Trace — shown at the top, like other AI chatbots */}
+          {msg.thinking_steps?.length > 0 && (
+            <ModernReasoningBlock thinkingSteps={msg.thinking_steps} isStreaming={false} />
+          )}
+
           {msg.isCancelled && (
             <div className="flex items-center gap-1.5 text-[10px] text-yellow-700 mb-1">
               <span className="w-1.5 h-1.5 rounded-full bg-yellow-600 inline-block" />
@@ -159,10 +188,44 @@ const ChatMessage = memo(({
           {hasChart && (
             <div className="chat-chart">
               <div className="chat-chart__header">
-                <BarChart3 size={13} className="opacity-50" />
                 <span className="chat-chart__title">
                   {msg.chart_config.layout?.title?.text || msg.chart_config.layout?.title || 'Visualization'}
                 </span>
+                <div className="chat-chart__menu" ref={exportMenuRef}>
+                  <button
+                    type="button"
+                    className="chat-chart__menu-btn"
+                    onClick={() => setExportMenuOpen((v) => !v)}
+                    title="Chart options"
+                    aria-label="Chart options"
+                    aria-expanded={exportMenuOpen}
+                  >
+                    <MoreVertical size={14} />
+                  </button>
+                  {exportMenuOpen && (
+                    <div role="menu" className="chat-chart__menu-dropdown">
+                      <button type="button" role="menuitem" className="chat-chart__menu-item" onClick={() => handleChartExport('png')}>
+                        <Download size={12} />
+                        Download PNG
+                      </button>
+                      <button type="button" role="menuitem" className="chat-chart__menu-item" onClick={() => handleChartExport('svg')}>
+                        <Download size={12} />
+                        Download SVG
+                      </button>
+                      {onShareChart && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="chat-chart__menu-item"
+                          onClick={() => { setExportMenuOpen(false); onShareChart(msg.id); }}
+                        >
+                          <Link2 size={12} />
+                          Copy share link
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
               <div style={{ height: '300px', padding: '4px 0' }}>
                 {chartError ? (
@@ -184,6 +247,8 @@ const ChatMessage = memo(({
                       yaxis: { ...(msg.chart_config.layout?.yaxis || {}), gridcolor: 'rgba(255,255,255,0.06)' },
                     }}
                     config={{ displayModeBar: false, responsive: true }}
+                    componentId={chartExportId}
+                    exportName={msg.chart_config.layout?.title?.text || msg.chart_config.layout?.title || 'chart'}
                   />
                 )}
               </div>
@@ -201,7 +266,7 @@ const ChatMessage = memo(({
           )}
           {msgMeta?.chart_error && (
             <div className="chat-transparency chat-transparency--error">
-              <span className="w-1.5 h-1.5 rounded-full bg-red-600 inline-block shrink-0" />
+              <span className="w-1.5 h-1.5 rounded-full bg-destructive inline-block shrink-0" />
               Chart couldn't be rendered
             </div>
           )}
@@ -212,9 +277,9 @@ const ChatMessage = memo(({
             </div>
           )}
 
-          {/* Reasoning Trace */}
-          {msg.thinking_steps?.length > 0 && (
-            <ModernReasoningBlock thinkingSteps={msg.thinking_steps} isStreaming={false} />
+          {/* Show your work — SQL provenance for this answer */}
+          {msg.show_work?.sql && (
+            <ShowWorkBlock showWork={msg.show_work} />
           )}
 
           {/* Technical Details */}

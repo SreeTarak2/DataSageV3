@@ -13,11 +13,13 @@ import { toast } from 'react-hot-toast';
 import { datasetAPI, aiAPI } from '../services/api';
 import { normalizeDashboardConfig } from '../utils/dashboardUtils';
 import useDatasetStore from '../store/datasetStore';
+import useProjectStore from '../store/projectStore';
+import { useTheme } from '../store/themeStore';
+import { cn } from '../lib/utils';
 
 // ── Icons ──────────────────────────────────────────────────────────────────
 import {
   Database,
-  Sparkles,
   Hash,
   Tag,
   Clock,
@@ -52,34 +54,66 @@ const ROLE_CONFIGS = {
   measures: {
     label: 'Measure',
     icon: Hash,
-    badgeBg: 'bg-emerald-500/10',
-    badgeText: 'text-emerald-400',
-    badgeBorder: 'border-emerald-500/20',
-    rowBgActive: 'bg-emerald-500/[0.02]',
+    dark: {
+      badgeBg: 'bg-emerald-500/10',
+      badgeText: 'text-emerald-400',
+      badgeBorder: 'border-emerald-500/20',
+      rowBgActive: 'bg-emerald-500/[0.03] hover:bg-emerald-500/[0.06]',
+    },
+    light: {
+      badgeBg: 'bg-emerald-50',
+      badgeText: 'text-emerald-700',
+      badgeBorder: 'border-emerald-200',
+      rowBgActive: 'bg-emerald-50/40 hover:bg-emerald-50/70',
+    },
   },
   dimensions: {
     label: 'Dimension',
     icon: Tag,
-    badgeBg: 'bg-indigo-500/10',
-    badgeText: 'text-indigo-400',
-    badgeBorder: 'border-indigo-500/20',
-    rowBgActive: 'bg-indigo-500/[0.02]',
+    dark: {
+      badgeBg: 'bg-indigo-500/10',
+      badgeText: 'text-indigo-400',
+      badgeBorder: 'border-indigo-500/20',
+      rowBgActive: 'bg-indigo-500/[0.03] hover:bg-indigo-500/[0.06]',
+    },
+    light: {
+      badgeBg: 'bg-indigo-50',
+      badgeText: 'text-indigo-700',
+      badgeBorder: 'border-indigo-200',
+      rowBgActive: 'bg-indigo-50/40 hover:bg-indigo-50/70',
+    },
   },
   time: {
     label: 'Time',
     icon: Clock,
-    badgeBg: 'bg-amber-500/10',
-    badgeText: 'text-amber-400',
-    badgeBorder: 'border-amber-500/20',
-    rowBgActive: 'bg-amber-500/[0.02]',
+    dark: {
+      badgeBg: 'bg-amber-500/10',
+      badgeText: 'text-amber-400',
+      badgeBorder: 'border-amber-500/20',
+      rowBgActive: 'bg-amber-500/[0.03] hover:bg-amber-500/[0.06]',
+    },
+    light: {
+      badgeBg: 'bg-amber-50',
+      badgeText: 'text-amber-700',
+      badgeBorder: 'border-amber-200',
+      rowBgActive: 'bg-amber-50/40 hover:bg-amber-50/70',
+    },
   },
   identifiers: {
     label: 'Identifier',
     icon: EyeOff,
-    badgeBg: 'bg-zinc-800',
-    badgeText: 'text-zinc-400',
-    badgeBorder: 'border-zinc-700',
-    rowBgActive: 'bg-zinc-900/30',
+    dark: {
+      badgeBg: 'bg-zinc-800',
+      badgeText: 'text-zinc-400',
+      badgeBorder: 'border-zinc-700',
+      rowBgActive: 'bg-zinc-900/30 hover:bg-zinc-900/50',
+    },
+    light: {
+      badgeBg: 'bg-slate-100',
+      badgeText: 'text-slate-600',
+      badgeBorder: 'border-slate-200',
+      rowBgActive: 'bg-slate-50/80 hover:bg-slate-100/70',
+    },
   },
 };
 
@@ -286,12 +320,36 @@ function isProposalAction(action) {
 }
 
 const MANIFEST_STATE_CONFIG = {
-  applied_silently: { label: 'Applied', cls: 'text-zinc-400 bg-zinc-800/70 border-zinc-700' },
-  proposed: { label: 'Pending', cls: 'text-amber-400 bg-amber-500/10 border-amber-500/30' },
-  confirmed: { label: 'Confirmed', cls: 'text-teal-400 bg-teal-500/10 border-teal-500/30' },
-  applied: { label: 'Applied', cls: 'text-teal-400 bg-teal-500/10 border-teal-500/30' },
-  rejected: { label: 'Rejected', cls: 'text-red-400 bg-red-500/10 border-red-500/30' },
-  reverted: { label: 'Reverted', cls: 'text-blue-400 bg-blue-500/10 border-blue-500/30' },
+  applied_silently: {
+    label: 'Applied',
+    dark: 'text-zinc-400 bg-zinc-800/70 border-zinc-700',
+    light: 'text-slate-600 bg-slate-100 border-slate-200',
+  },
+  proposed: {
+    label: 'Pending',
+    dark: 'text-amber-400 bg-amber-500/10 border-amber-500/30',
+    light: 'text-amber-700 bg-amber-50 border-amber-200',
+  },
+  confirmed: {
+    label: 'Confirmed',
+    dark: 'text-teal-400 bg-teal-500/10 border-teal-500/30',
+    light: 'text-teal-700 bg-teal-50 border-teal-200',
+  },
+  applied: {
+    label: 'Applied',
+    dark: 'text-teal-400 bg-teal-500/10 border-teal-500/30',
+    light: 'text-teal-700 bg-teal-50 border-teal-200',
+  },
+  rejected: {
+    label: 'Rejected',
+    dark: 'text-red-400 bg-red-500/10 border-red-500/30',
+    light: 'text-red-700 bg-red-50 border-red-200',
+  },
+  reverted: {
+    label: 'Reverted',
+    dark: 'text-blue-400 bg-blue-500/10 border-blue-500/30',
+    light: 'text-blue-700 bg-blue-50 border-blue-200',
+  },
 };
 
 function describeManifestAction(action) {
@@ -327,6 +385,8 @@ const DataBriefing = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { fetchDatasets, setSelectedDataset, setDashboardConfig } = useDatasetStore();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
 
   // Core State
   const [dataset, setDataset] = useState(null);
@@ -603,7 +663,37 @@ const DataBriefing = () => {
         setDashboardConfig(id, normalized);
       }
 
-      navigate('/app/dashboard');
+      // Open or create a Project Workspace for this dataset so the generated dashboard renders immediately
+      const projStore = useProjectStore.getState();
+      const goalText =
+        userIntent.trim() || 'Provide an executive overview of key metrics, trends, and notable patterns.';
+
+      if (projStore.current?.id) {
+        await projStore.bindSource(projStore.current.id, {
+          kind: 'data',
+          ref: { connection_type: 'file', dataset_id: id },
+        });
+        if (!projStore.current.problem_statement?.trim()) {
+          await projStore.updateProject(projStore.current.id, {
+            problem_statement: goalText,
+            status: 'active',
+          });
+        }
+        navigate(`/app/projects/${projStore.current.id}`);
+        return;
+      }
+
+      const projName = dataset?.name || dataset?.original_filename || 'Analysis Workspace';
+      const created = await projStore.createProject(projName, goalText);
+      if (created?.success && created.project?.id) {
+        await projStore.bindSource(created.project.id, {
+          kind: 'data',
+          ref: { connection_type: 'file', dataset_id: id },
+        });
+        navigate(`/app/projects/${created.project.id}`);
+      } else {
+        navigate('/app/projects');
+      }
     } catch (err) {
       console.error('Failed to generate dashboard:', err);
       toast.error('Failed to generate dashboard. Please try again.');
@@ -641,12 +731,15 @@ const DataBriefing = () => {
   // ── Loading Skeleton ──────────────────────────────────────────────────────
   if (loading) {
     return (
-      <main className="w-full min-h-screen bg-[#0D0E12] text-zinc-100 p-6 md:p-10 font-sans">
+      <main className={cn(
+        'w-full min-h-screen p-6 md:p-10 font-sans',
+        isDark ? 'bg-primary text-zinc-100' : 'bg-[var(--bg-primary)] text-slate-900'
+      )}>
         <div className="max-w-[1600px] mx-auto space-y-6 animate-pulse">
-          <div className="h-10 w-1/4 bg-zinc-800/50 rounded-lg" />
+          <div className={cn('h-10 w-1/4 rounded-lg', isDark ? 'bg-zinc-800/50' : 'bg-slate-200')} />
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-4 h-96 bg-zinc-900/40 rounded-xl border border-zinc-800" />
-            <div className="lg:col-span-8 h-[600px] bg-zinc-900/40 rounded-xl border border-zinc-800" />
+            <div className={cn('lg:col-span-4 h-96 rounded-xl border', isDark ? 'bg-zinc-900/40 border-border' : 'bg-surface border-slate-200')} />
+            <div className={cn('lg:col-span-8 h-[600px] rounded-xl border', isDark ? 'bg-zinc-900/40 border-border' : 'bg-surface border-slate-200')} />
           </div>
         </div>
       </main>
@@ -656,16 +749,25 @@ const DataBriefing = () => {
   // ── Error State ───────────────────────────────────────────────────────────
   if (error) {
     return (
-      <main className="w-full min-h-screen bg-[#0D0E12] flex items-center justify-center p-6 text-zinc-100 font-sans">
-        <div className="text-center max-w-md space-y-4 bg-[#141620] p-8 rounded-xl border border-zinc-800 shadow-2xl">
-          <div className="w-12 h-12 bg-red-500/10 border border-red-500/20 text-red-400 rounded-full flex items-center justify-center mx-auto">
+      <main className={cn(
+        'w-full min-h-screen flex items-center justify-center p-6 font-sans',
+        isDark ? 'bg-primary text-zinc-100' : 'bg-[var(--bg-primary)] text-slate-900'
+      )}>
+        <div className={cn(
+          'text-center max-w-md space-y-4 p-8 rounded-xl border shadow-xl',
+          isDark ? 'bg-surface border-border' : 'bg-surface border-slate-200'
+        )}>
+          <div className={cn(
+            'w-12 h-12 rounded-full flex items-center justify-center mx-auto border',
+            isDark ? 'bg-red-500/10 border-red-500/20 text-red-400' : 'bg-red-50 border-red-200 text-red-600'
+          )}>
             <AlertCircle className="w-6 h-6" />
           </div>
           <h2 className="text-base font-bold">Failed to Load Dataset</h2>
-          <p className="text-xs text-zinc-400">{error}</p>
+          <p className={cn('text-xs', isDark ? 'text-zinc-400' : 'text-slate-600')}>{error}</p>
           <button
             onClick={() => navigate('/app/workspace')}
-            className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-semibold transition-all"
+            className="px-4 py-2 bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-header rounded-lg text-xs font-semibold transition-all"
           >
             Back to Datasets
           </button>
@@ -675,29 +777,53 @@ const DataBriefing = () => {
   }
 
   const domainName = dataset?.metadata?.domain_intelligence?.domain || 'General Analysis';
+  const cardSurface = isDark
+    ? 'bg-surface border border-border shadow-lg'
+    : 'bg-surface border border-border shadow-xs';
+  const tealActionBtn = isDark
+    ? 'bg-teal-500/10 text-teal-400 border border-teal-500/30 hover:bg-teal-500/20'
+    : 'bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100';
+  const redActionBtn = isDark
+    ? 'bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500/20'
+    : 'bg-red-50 text-red-700 border border-red-200 hover:bg-red-100';
+  const blueActionBtn = isDark
+    ? 'bg-blue-500/10 text-blue-400 border border-blue-500/30 hover:bg-blue-500/20'
+    : 'bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100';
 
   return (
-    <main className="w-full min-h-screen bg-[#0D0E12] text-zinc-100 font-sans selection:bg-orange-500/30">
+    <main className={cn(
+      'w-full min-h-screen font-sans selection:bg-orange-500/30',
+      isDark ? 'bg-primary text-zinc-100' : 'bg-[var(--bg-primary)] text-slate-900'
+    )}>
       
       {/* ═══════ TOP STUDIO NAVIGATION BAR ═══════ */}
-      <header className="border-b border-zinc-800/80 bg-[#12141C] px-6 py-3.5 sticky top-0 z-40">
+      <header className={cn(
+        'border-b px-6 py-3.5 sticky top-0 z-30 backdrop-blur-md',
+        isDark ? 'border-border bg-surface/95' : 'border-slate-200 bg-surface/95'
+      )}>
         <div className="max-w-[1600px] mx-auto flex items-center justify-between gap-4">
           
           {/* Breadcrumb & Specs */}
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-orange-500/10 border border-orange-500/20 text-orange-400 flex items-center justify-center flex-shrink-0">
+            <div className={cn(
+              'w-8 h-8 rounded-lg border flex items-center justify-center flex-shrink-0',
+              isDark ? 'bg-orange-500/10 border-orange-500/20 text-orange-400' : 'bg-orange-50 border-orange-200 text-orange-600'
+            )}>
               <Database className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-mono text-zinc-400 tracking-tight truncate">
+                <span className={cn('text-[11px] font-mono tracking-tight truncate', isDark ? 'text-zinc-400' : 'text-slate-500')}>
                   Workspace / Datasets /
                 </span>
-                <span className="px-2 py-0.2 rounded text-[10px] font-mono font-semibold uppercase bg-zinc-800 text-orange-400 border border-zinc-700">
+                <span className={cn(
+                  'px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase border',
+                  isDark ? 'bg-zinc-800 text-orange-400 border-zinc-700' : 'bg-orange-50 text-orange-700 border-orange-200'
+                )}>
                   {domainName}
                 </span>
               </div>
-              <h1 className="text-sm font-bold text-white tracking-tight truncate">
+              <h1 className={cn('text-sm font-bold tracking-tight truncate', isDark ? 'text-header' : 'text-slate-900')}>
                 {dataset?.name || 'Untitled Dataset'}
               </h1>
             </div>
@@ -705,17 +831,23 @@ const DataBriefing = () => {
 
           {/* Quick Metrics Bar & Actions */}
           <div className="flex items-center gap-4 flex-shrink-0">
-            <div className="hidden md:flex items-center gap-3 text-xs text-zinc-400 bg-zinc-900/60 px-3 py-1.5 rounded-lg border border-zinc-800 font-mono">
+            <div className={cn(
+              'hidden md:flex items-center gap-3 text-xs px-3 py-1.5 rounded-lg border font-mono',
+              isDark ? 'text-zinc-400 bg-zinc-900/60 border-border' : 'text-slate-600 bg-slate-50 border-slate-200'
+            )}>
               <span>{dataset?.row_count ? dataset.row_count.toLocaleString() : '3,900'} rows</span>
-              <span className="text-zinc-600">•</span>
+              <span className={isDark ? 'text-zinc-600' : 'text-slate-300'}>•</span>
               <span>{totalColumns} columns</span>
-              <span className="text-zinc-600">•</span>
-              <span className="text-emerald-400 font-semibold">100% Quality</span>
+              <span className={isDark ? 'text-zinc-600' : 'text-slate-300'}>•</span>
+              <span className={cn('font-semibold', isDark ? 'text-emerald-400' : 'text-emerald-600')}>100% Quality</span>
             </div>
 
             <button
               onClick={() => navigate('/app/dashboard')}
-              className="text-xs font-semibold text-zinc-400 hover:text-zinc-200 transition-colors"
+              className={cn(
+                'text-xs font-semibold transition-colors',
+                isDark ? 'text-zinc-400 hover:text-zinc-200' : 'text-slate-600 hover:text-slate-900'
+              )}
             >
               Skip to Dashboard
             </button>
@@ -723,9 +855,9 @@ const DataBriefing = () => {
             <button
               onClick={handleGenerate}
               disabled={!canGenerate || generating}
-              className="px-4 py-2 rounded-lg text-xs font-bold bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white shadow-md flex items-center gap-2 transition-all cursor-pointer"
+              className="px-4 py-2 rounded-lg text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40 text-header shadow-sm flex items-center gap-2 transition-all cursor-pointer"
             >
-              {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+              {generating && <Loader2 className="w-4 h-4 animate-spin" />}
               Generate Dashboard ({selectedCount})
             </button>
           </div>
@@ -741,17 +873,19 @@ const DataBriefing = () => {
           <div className="lg:col-span-4 space-y-5">
             
             {/* AI Intent & Focus Controls Card */}
-            <div className="bg-[#12141C] border border-zinc-800/80 rounded-xl p-5 space-y-4 shadow-lg">
+            <div className={cn(cardSurface, 'rounded-xl p-5 space-y-4')}>
               
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-orange-400" />
-                  <h2 className="text-xs font-bold text-white uppercase tracking-wider">
+                  <h2 className={cn('text-xs font-bold uppercase tracking-wider', isDark ? 'text-header' : 'text-slate-900')}>
                     Analysis Focus & Intent
                   </h2>
                 </div>
                 {debouncedIntent.trim() && (
-                  <span className="text-[10px] font-mono text-orange-400 bg-orange-500/10 px-2 py-0.5 rounded border border-orange-500/20">
+                  <span className={cn(
+                    'text-[10px] font-mono px-2 py-0.5 rounded border',
+                    isDark ? 'text-orange-400 bg-orange-500/10 border-orange-500/20' : 'text-orange-700 bg-orange-50 border-orange-200'
+                  )}>
                     {llmSuggesting ? 'Matching...' : 'Active'}
                   </span>
                 )}
@@ -763,14 +897,19 @@ const DataBriefing = () => {
                   value={userIntent}
                   onChange={(e) => setUserIntent(e.target.value)}
                   placeholder="Describe your target question — e.g. 'Compare purchase amount trends across categories, age groups, and review ratings'"
-                  className="w-full h-28 p-3 text-xs rounded-lg bg-[#0B0C10] border border-zinc-800 text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-orange-500/60 transition-all resize-none font-sans leading-relaxed"
+                  className={cn(
+                    'w-full h-28 p-3 text-xs rounded-lg border focus:outline-none transition-all resize-none font-sans leading-relaxed',
+                    isDark
+                      ? 'bg-primary border-border text-zinc-200 placeholder-zinc-500 focus:border-orange-500/60'
+                      : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-surface focus:border-orange-500/60 focus:ring-2 focus:ring-orange-500/10'
+                  )}
                 />
-                <div className="flex items-center justify-between mt-1.5 text-[10px] text-zinc-500 font-mono">
+                <div className={cn('flex items-center justify-between mt-1.5 text-[10px] font-mono', isDark ? 'text-zinc-500' : 'text-slate-500')}>
                   <span>Enter target intent</span>
                   {userIntent && (
                     <button
                       onClick={() => setUserIntent('')}
-                      className="hover:text-zinc-300 transition-colors"
+                      className={cn('transition-colors', isDark ? 'hover:text-zinc-300' : 'hover:text-slate-800')}
                     >
                       Clear prompt
                     </button>
@@ -780,7 +919,7 @@ const DataBriefing = () => {
 
               {/* One-Click Focus Tags */}
               <div className="space-y-2 pt-1">
-                <span className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider block">
+                <span className={cn('text-[11px] font-semibold uppercase tracking-wider block', isDark ? 'text-zinc-400' : 'text-slate-500')}>
                   Quick Focus Drivers
                 </span>
                 <div className="grid grid-cols-1 gap-1.5">
@@ -791,17 +930,27 @@ const DataBriefing = () => {
                       <button
                         key={tag.id}
                         onClick={() => setUserIntent(isSelected ? '' : tag.prompt)}
-                        className={`w-full flex items-center justify-between p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                        className={cn(
+                          'w-full flex items-center justify-between p-2.5 rounded-lg border text-left transition-all cursor-pointer',
                           isSelected
-                            ? 'bg-orange-500/10 border-orange-500/40 text-orange-400 font-semibold'
-                            : 'bg-[#0B0C10]/60 border-zinc-800/80 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-                        }`}
+                            ? (isDark
+                                ? 'bg-orange-500/10 border-orange-500/40 text-orange-400 font-semibold'
+                                : 'bg-orange-50 border-orange-300 text-orange-700 font-semibold')
+                            : (isDark
+                                ? 'bg-primary/60 border-border text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                                : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100 hover:border-slate-300 hover:text-slate-900')
+                        )}
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <TagIcon className={`w-3.5 h-3.5 flex-shrink-0 ${isSelected ? 'text-orange-400' : 'text-zinc-500'}`} />
+                          <TagIcon className={cn(
+                            'w-3.5 h-3.5 flex-shrink-0',
+                            isSelected
+                              ? (isDark ? 'text-orange-400' : 'text-orange-600')
+                              : (isDark ? 'text-zinc-500' : 'text-slate-400')
+                          )} />
                           <span className="text-xs truncate">{tag.label}</span>
                         </div>
-                        <span className="text-[10px] font-mono opacity-50 flex-shrink-0">
+                        <span className={cn('text-[10px] font-mono flex-shrink-0', isSelected ? 'opacity-90' : 'opacity-60')}>
                           {isSelected ? '✓ Selected' : 'Select'}
                         </span>
                       </button>
@@ -813,18 +962,29 @@ const DataBriefing = () => {
 
             {/* Column Cleaning Manifest (Compact Accordion) */}
             {hasCleaningActions && (
-              <div className="bg-[#12141C] border border-zinc-800/80 rounded-xl overflow-hidden shadow-lg">
-                <button
+              <div className={cn(cardSurface, 'rounded-xl overflow-hidden')}>
+                <div
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setCleaningExpanded(!cleaningExpanded)}
-                  className="w-full p-4 flex items-center justify-between hover:bg-zinc-900/40 transition-colors text-left"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setCleaningExpanded(!cleaningExpanded);
+                    }
+                  }}
+                  className={cn(
+                    'w-full p-4 flex items-center justify-between transition-colors text-left cursor-pointer',
+                    isDark ? 'hover:bg-zinc-900/40' : 'hover:bg-slate-50'
+                  )}
                 >
                   <div className="flex items-center gap-2.5">
-                    <Wrench className="w-4 h-4 text-teal-400" />
+                    <Wrench className={cn('w-4 h-4', isDark ? 'text-teal-400' : 'text-teal-600')} />
                     <div>
-                      <span className="text-xs font-bold text-white block">
+                      <span className={cn('text-xs font-bold block', isDark ? 'text-header' : 'text-slate-900')}>
                         Schema Cleaning Manifest
                       </span>
-                      <span className="text-[10px] text-zinc-400">
+                      <span className={cn('text-[10px]', isDark ? 'text-zinc-400' : 'text-slate-500')}>
                         {rawManifest.length} transformations · {pendingCleaning} pending
                       </span>
                     </div>
@@ -833,43 +993,51 @@ const DataBriefing = () => {
                     {pendingCleaning > 0 && !cleaningApproving && (
                       <>
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             handleApproveAllCleaning(true);
                           }}
-                          className="px-2 py-1 rounded text-[10px] font-semibold bg-teal-500/10 text-teal-400 border border-teal-500/30 hover:bg-teal-500/20 transition-all"
+                          className={cn('px-2 py-1 rounded text-[10px] font-semibold transition-all', tealActionBtn)}
                         >
                           Accept All
                         </button>
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             handleApproveAllCleaning(false);
                           }}
-                          className="px-2 py-1 rounded text-[10px] font-semibold bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500/20 transition-all"
+                          className={cn('px-2 py-1 rounded text-[10px] font-semibold transition-all', redActionBtn)}
                         >
                           Reject All
                         </button>
                       </>
                     )}
                     {cleaningApproving ? (
-                      <Loader2 className="w-3.5 h-3.5 text-teal-400 animate-spin" />
+                      <Loader2 className={cn('w-3.5 h-3.5 animate-spin', isDark ? 'text-teal-400' : 'text-teal-600')} />
                     ) : cleaningExpanded ? (
-                      <ChevronUp className="w-4 h-4 text-zinc-500" />
+                      <ChevronUp className={cn('w-4 h-4', isDark ? 'text-zinc-500' : 'text-slate-400')} />
                     ) : (
-                      <ChevronDown className="w-4 h-4 text-zinc-500" />
+                      <ChevronDown className={cn('w-4 h-4', isDark ? 'text-zinc-500' : 'text-slate-400')} />
                     )}
                   </div>
-                </button>
+                </div>
 
                 {mutationNote && (
-                  <div className="border-t border-zinc-800/80 px-4 py-2 text-[10px] text-amber-400 bg-amber-500/5 font-mono">
+                  <div className={cn(
+                    'border-t px-4 py-2 text-[10px] font-mono',
+                    isDark ? 'border-border text-amber-400 bg-amber-500/5' : 'border-slate-200 text-amber-700 bg-amber-50'
+                  )}>
                     {mutationNote}
                   </div>
                 )}
 
                 {cleaningExpanded && (
-                  <div className="border-t border-zinc-800/80 p-3 space-y-2 bg-[#0B0C10]/60 max-h-72 overflow-y-auto font-mono text-[11px]">
+                  <div className={cn(
+                    'border-t p-3 space-y-2 max-h-72 overflow-y-auto font-mono text-[11px]',
+                    isDark ? 'border-border bg-primary/60' : 'border-slate-200 bg-slate-50'
+                  )}>
                     {rawManifest.map((action, idx) => {
                       const state = deriveManifestState(action);
                       const cfg = MANIFEST_STATE_CONFIG[state] || MANIFEST_STATE_CONFIG.applied_silently;
@@ -879,28 +1047,34 @@ const DataBriefing = () => {
                       const isStructural = action.action_type === 'shift_header' || action.action_type === 'drop_row';
                       const description = describeManifestAction(action);
                       return (
-                        <div key={idx} className="p-2 rounded bg-zinc-900/60 border border-zinc-800/60">
+                        <div
+                          key={idx}
+                          className={cn(
+                            'p-2.5 rounded-lg border',
+                            isDark ? 'bg-zinc-900/60 border-border/60' : 'bg-surface border-slate-200'
+                          )}
+                        >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-zinc-300 truncate min-w-0" title={description}>
+                            <span className={cn('truncate min-w-0 font-medium', isDark ? 'text-zinc-200' : 'text-slate-800')} title={description}>
                               {description}
                             </span>
-                            <span className={`text-[9px] uppercase px-1.5 py-0.5 rounded border font-bold whitespace-nowrap ${cfg.cls}`}>
+                            <span className={cn('text-[9px] uppercase px-1.5 py-0.5 rounded border font-bold whitespace-nowrap', isDark ? cfg.dark : cfg.light)}>
                               {cfg.label}
                             </span>
                           </div>
                           {action.reasoning && (
-                            <p className="mt-1 text-[10px] text-zinc-500 leading-snug">
+                            <p className={cn('mt-1 text-[10px] leading-snug font-sans', isDark ? 'text-zinc-400' : 'text-slate-600')}>
                               {action.reasoning}
                             </p>
                           )}
                           {action.evidence?.before?.length > 0 && (
-                            <p className="mt-1 text-[9px] font-mono text-zinc-600 leading-snug">
+                            <p className={cn('mt-1 text-[9px] font-mono leading-snug', isDark ? 'text-zinc-500' : 'text-slate-500')}>
                               {action.evidence.before[0]} → {action.evidence.after?.[0]}
                               {action.evidence.before.length > 1 ? ` (+${action.evidence.before.length - 1} more)` : ''}
                             </p>
                           )}
                           {!isProposal && action.applied_steps?.length > 0 && (
-                            <p className="mt-1 text-[9px] text-zinc-600">
+                            <p className={cn('mt-1 text-[9px]', isDark ? 'text-zinc-500' : 'text-slate-500')}>
                               rules: {action.applied_steps.join(', ')}
                             </p>
                           )}
@@ -910,14 +1084,14 @@ const DataBriefing = () => {
                                 <button
                                   onClick={() => handleApproveCleaning(idx, true)}
                                   disabled={cleaningApproving}
-                                  className="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-500/10 text-teal-400 border border-teal-500/30 hover:bg-teal-500/20 transition-all disabled:opacity-40"
+                                  className={cn('px-2 py-0.5 rounded text-[10px] font-semibold transition-all disabled:opacity-40', tealActionBtn)}
                                 >
                                   ✓ Apply
                                 </button>
                                 <button
                                   onClick={() => handleApproveCleaning(idx, false)}
                                   disabled={cleaningApproving}
-                                  className="px-2 py-0.5 rounded text-[10px] font-semibold bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500/20 transition-all disabled:opacity-40"
+                                  className={cn('px-2 py-0.5 rounded text-[10px] font-semibold transition-all disabled:opacity-40', redActionBtn)}
                                 >
                                   ✕ Reject
                                 </button>
@@ -927,18 +1101,18 @@ const DataBriefing = () => {
                               <button
                                 onClick={() => handleApproveCleaning(idx, true)}
                                 disabled={cleaningApproving}
-                                className="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-500/10 text-teal-400 border border-teal-500/30 hover:bg-teal-500/20 transition-all disabled:opacity-40"
+                                className={cn('px-2 py-0.5 rounded text-[10px] font-semibold transition-all disabled:opacity-40', tealActionBtn)}
                               >
                                 ✓ Apply now
                               </button>
                             )}
                             {isProposal && state === 'applied' && (
-                              <span className="text-[9px] text-zinc-500">
+                              <span className={cn('text-[9px]', isDark ? 'text-zinc-500' : 'text-slate-500')}>
                                 Applied to dataset — re-process to restore
                               </span>
                             )}
                             {isStructural && (
-                              <span className="text-[9px] text-zinc-500">
+                              <span className={cn('text-[9px]', isDark ? 'text-zinc-500' : 'text-slate-500')}>
                                 Applied at ingest — re-process to restore
                               </span>
                             )}
@@ -951,7 +1125,7 @@ const DataBriefing = () => {
                                     <button
                                       onClick={() => handleApproveCleaning(idx, true)}
                                       disabled={cleaningApproving}
-                                      className="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-500/10 text-teal-400 border border-teal-500/30 hover:bg-teal-500/20 transition-all disabled:opacity-40"
+                                      className={cn('px-2 py-0.5 rounded text-[10px] font-semibold transition-all disabled:opacity-40', tealActionBtn)}
                                     >
                                       ✓ Keep
                                     </button>
@@ -959,7 +1133,7 @@ const DataBriefing = () => {
                                   <button
                                     onClick={() => handleApproveCleaning(idx, false)}
                                     disabled={cleaningApproving}
-                                    className="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/30 hover:bg-blue-500/20 transition-all disabled:opacity-40"
+                                    className={cn('px-2 py-0.5 rounded text-[10px] font-semibold transition-all disabled:opacity-40', blueActionBtn)}
                                   >
                                     ↩ Revert
                                   </button>
@@ -969,7 +1143,7 @@ const DataBriefing = () => {
                               <button
                                 onClick={() => handleApproveCleaning(idx, true)}
                                 disabled={cleaningApproving}
-                                className="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-500/10 text-teal-400 border border-teal-500/30 hover:bg-teal-500/20 transition-all disabled:opacity-40"
+                                className={cn('px-2 py-0.5 rounded text-[10px] font-semibold transition-all disabled:opacity-40', tealActionBtn)}
                               >
                                 ✓ Restore
                               </button>
@@ -988,22 +1162,30 @@ const DataBriefing = () => {
           <div className="lg:col-span-8 space-y-4">
             
             {/* Workbench Control Toolbar */}
-            <div className="bg-[#12141C] border border-zinc-800/80 p-3.5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
+            <div className={cn(cardSurface, 'p-3.5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3')}>
               
               {/* Search Bar */}
               <div className="relative flex-1 max-w-md">
-                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-2.5" />
+                <Search className={cn('w-3.5 h-3.5 absolute left-3 top-2.5', isDark ? 'text-zinc-500' : 'text-slate-400')} />
                 <input
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Filter columns by name, data type, or sample data..."
-                  className="w-full pl-9 pr-3 py-1.5 bg-[#0B0C10] border border-zinc-800 rounded-lg text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-orange-500/50 transition-all font-sans"
+                  className={cn(
+                    'w-full pl-9 pr-3 py-1.5 rounded-lg border text-xs focus:outline-none transition-all font-sans',
+                    isDark
+                      ? 'bg-primary border-border text-zinc-200 placeholder-zinc-500 focus:border-accent-primary'
+                      : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-surface focus:border-accent-primary focus:ring-2 focus:ring-orange-500/10'
+                  )}
                 />
               </div>
 
               {/* Role Filter Tabs */}
-              <div className="flex items-center gap-1 bg-[#0B0C10] p-1 rounded-lg border border-zinc-800/80 overflow-x-auto">
+              <div className={cn(
+                'flex items-center gap-1 p-1 rounded-lg border overflow-x-auto',
+                isDark ? 'bg-primary border-border' : 'bg-slate-100 border-slate-200'
+              )}>
                 {[
                   { id: 'all', label: `All (${totalColumns})` },
                   { id: 'measures', label: `Measures (${measuresGroup?.columns?.length || 0})` },
@@ -1014,11 +1196,12 @@ const DataBriefing = () => {
                   <button
                     key={tab.id}
                     onClick={() => setActiveCategoryTab(tab.id)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                    className={cn(
+                      'px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer',
                       activeCategoryTab === tab.id
-                        ? 'bg-zinc-800 text-white shadow-sm'
-                        : 'text-zinc-400 hover:text-zinc-200'
-                    }`}
+                        ? (isDark ? 'bg-zinc-800 text-header shadow-sm' : 'bg-surface text-slate-900 shadow-xs')
+                        : (isDark ? 'text-zinc-400 hover:text-zinc-200' : 'text-slate-600 hover:text-slate-900')
+                    )}
                   >
                     {tab.label}
                   </button>
@@ -1029,25 +1212,31 @@ const DataBriefing = () => {
               <div className="flex items-center gap-1.5 flex-shrink-0">
                 <button
                   onClick={() => setAutoSelect(!autoSelect)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-all flex items-center gap-1 cursor-pointer ${
+                  className={cn(
+                    'px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-all flex items-center gap-1 cursor-pointer',
                     autoSelect
-                      ? 'bg-orange-500/10 text-orange-400 border-orange-500/30'
-                      : 'bg-[#0B0C10] text-zinc-400 border-zinc-800 hover:text-zinc-200'
-                  }`}
+                      ? (isDark ? 'bg-orange-500/10 text-orange-400 border-orange-500/30' : 'bg-orange-50 text-orange-700 border-orange-300')
+                      : (isDark ? 'bg-primary text-zinc-400 border-border hover:text-zinc-200' : 'bg-surface text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900')
+                  )}
                 >
-                  <Sparkles className="w-3 h-3" />
                   Auto-Select
                 </button>
 
                 <button
                   onClick={() => handleSelectAllInView(filteredColumnsList, true)}
-                  className="px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-200 bg-[#0B0C10] border border-zinc-800 rounded-md transition-colors cursor-pointer"
+                  className={cn(
+                    'px-2 py-1 text-[11px] font-medium border rounded-md transition-colors cursor-pointer',
+                    isDark ? 'text-zinc-400 hover:text-zinc-200 bg-primary border-border' : 'text-slate-600 hover:text-slate-900 bg-surface hover:bg-slate-50 border-slate-200'
+                  )}
                 >
                   All
                 </button>
                 <button
                   onClick={() => handleSelectAllInView(filteredColumnsList, false)}
-                  className="px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-200 bg-[#0B0C10] border border-zinc-800 rounded-md transition-colors cursor-pointer"
+                  className={cn(
+                    'px-2 py-1 text-[11px] font-medium border rounded-md transition-colors cursor-pointer',
+                    isDark ? 'text-zinc-400 hover:text-zinc-200 bg-primary border-border' : 'text-slate-600 hover:text-slate-900 bg-surface hover:bg-slate-50 border-slate-200'
+                  )}
                 >
                   None
                 </button>
@@ -1055,13 +1244,16 @@ const DataBriefing = () => {
             </div>
 
             {/* High-Density Data Dictionary Table */}
-            <div className="bg-[#12141C] border border-zinc-800/80 rounded-xl overflow-hidden shadow-xl">
+            <div className={cn(cardSurface, 'rounded-xl overflow-hidden')}>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   
                   {/* Table Header */}
                   <thead>
-                    <tr className="border-b border-zinc-800 bg-[#0B0C10]/80 text-[10px] font-mono uppercase text-zinc-400 tracking-wider">
+                    <tr className={cn(
+                      'border-b text-[10px] font-mono uppercase tracking-wider',
+                      isDark ? 'border-border bg-primary/80 text-zinc-400' : 'border-slate-200 bg-slate-50 text-slate-500'
+                    )}>
                       <th className="py-3 px-4 w-12 text-center">Active</th>
                       <th className="py-3 px-4 min-w-[180px]">Column Name & Role</th>
                       <th className="py-3 px-4 w-28">Data Type</th>
@@ -1071,10 +1263,10 @@ const DataBriefing = () => {
                   </thead>
 
                   {/* Table Body */}
-                  <tbody className="divide-y divide-zinc-800/60 font-sans">
+                  <tbody className={cn('divide-y font-sans', isDark ? 'divide-zinc-800/60' : 'divide-slate-100')}>
                     {filteredColumnsList.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-12 text-center text-zinc-500 text-xs font-mono">
+                        <td colSpan={5} className={cn('py-12 text-center text-xs font-mono', isDark ? 'text-zinc-500' : 'text-slate-500')}>
                           No matching schema columns found for "{searchTerm}"
                         </td>
                       </tr>
@@ -1084,22 +1276,26 @@ const DataBriefing = () => {
                         const hint = getCardinalityHint(col, dataset?.metadata?.data_profile?.cardinality);
                         const sampleStr = getSampleValuesStr(col, dataset);
                         const RoleIcon = col.role.icon;
+                        const roleStyle = isDark ? col.role.dark : col.role.light;
 
                         return (
                           <tr
                             key={col.name}
                             onClick={() => handleToggleColumn(col.name)}
-                            className={`transition-colors cursor-pointer ${
-                              isSelected ? col.role.rowBgActive : 'hover:bg-zinc-900/40'
-                            }`}
+                            className={cn(
+                              'transition-colors cursor-pointer',
+                              isSelected
+                                ? roleStyle.rowBgActive
+                                : (isDark ? 'hover:bg-zinc-900/40' : 'hover:bg-slate-50')
+                            )}
                           >
                             {/* Checkbox */}
                             <td className="py-3 px-4 text-center">
                               <div className="inline-flex items-center justify-center">
                                 {isSelected ? (
-                                  <CheckSquare className="w-4 h-4 text-orange-400" />
+                                  <CheckSquare className={cn('w-4 h-4', isDark ? 'text-orange-400' : 'text-orange-500')} />
                                 ) : (
-                                  <Square className="w-4 h-4 text-zinc-600 hover:text-zinc-400" />
+                                  <Square className={cn('w-4 h-4', isDark ? 'text-zinc-600 hover:text-zinc-400' : 'text-slate-300 hover:text-slate-500')} />
                                 )}
                               </div>
                             </td>
@@ -1107,13 +1303,18 @@ const DataBriefing = () => {
                             {/* Name & Role */}
                             <td className="py-3 px-4">
                               <div className="flex items-center gap-2.5">
-                                <div className={`w-5 h-5 rounded flex items-center justify-center ${col.role.badgeBg} ${col.role.badgeText}`}>
+                                <div className={cn('w-5 h-5 rounded flex items-center justify-center', roleStyle.badgeBg, roleStyle.badgeText)}>
                                   <RoleIcon className="w-3 h-3" />
                                 </div>
-                                <span className={`font-semibold ${isSelected ? 'text-white' : 'text-zinc-300'}`}>
+                                <span className={cn(
+                                  'font-semibold',
+                                  isSelected
+                                    ? (isDark ? 'text-header' : 'text-slate-900')
+                                    : (isDark ? 'text-zinc-300' : 'text-slate-600')
+                                )}>
                                   {col.name}
                                 </span>
-                                <span className={`px-1.5 py-0.2 rounded text-[9px] font-mono uppercase font-bold border ${col.role.badgeBg} ${col.role.badgeText} ${col.role.badgeBorder}`}>
+                                <span className={cn('px-1.5 py-0.5 rounded text-[9px] font-mono uppercase font-bold border', roleStyle.badgeBg, roleStyle.badgeText, roleStyle.badgeBorder)}>
                                   {col.role.label}
                                 </span>
                               </div>
@@ -1121,26 +1322,33 @@ const DataBriefing = () => {
 
                             {/* Data Type */}
                             <td className="py-3 px-4">
-                              <span className="px-2 py-0.5 rounded font-mono text-[10px] uppercase bg-[#0B0C10] text-zinc-400 border border-zinc-800">
+                              <span className={cn(
+                                'px-2 py-0.5 rounded font-mono text-[10px] uppercase border',
+                                isDark ? 'bg-primary text-zinc-400 border-border' : 'bg-slate-100 text-slate-600 border-slate-200'
+                              )}>
                                 {col.type || 'VARCHAR'}
                               </span>
                             </td>
 
                             {/* Cardinality */}
                             <td className="py-3 px-4 font-mono text-[11px]">
-                              <span className={hint?.type === 'warn' ? 'text-amber-400' : 'text-zinc-400'}>
+                              <span className={
+                                hint?.type === 'warn'
+                                  ? (isDark ? 'text-amber-400' : 'text-amber-600 font-medium')
+                                  : (isDark ? 'text-zinc-400' : 'text-slate-600')
+                              }>
                                 {hint?.label}
                               </span>
                             </td>
 
                             {/* Sample Data */}
-                            <td className="py-3 px-4 font-mono text-[11px] text-zinc-400 min-w-0">
+                            <td className={cn('py-3 px-4 font-mono text-[11px] min-w-0', isDark ? 'text-zinc-400' : 'text-slate-600')}>
                               {sampleStr ? (
-                                <span className="truncate block max-w-xs text-zinc-400" title={sampleStr}>
+                                <span className="truncate block max-w-xs" title={sampleStr}>
                                   {sampleStr}
                                 </span>
                               ) : (
-                                <span className="text-zinc-600 font-sans italic">—</span>
+                                <span className={cn('font-sans italic', isDark ? 'text-zinc-600' : 'text-slate-300')}>—</span>
                               )}
                             </td>
                           </tr>
@@ -1159,15 +1367,20 @@ const DataBriefing = () => {
 
       {/* ═══════ FLOATING PRECISION CONTROL DOCK ═══════ */}
       <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-full max-w-4xl px-4">
-        <div className="bg-[#12141C]/90 backdrop-blur-xl border border-zinc-800 rounded-xl p-3 shadow-2xl flex items-center justify-between gap-4">
+        <div className={cn(
+          'backdrop-blur-xl border rounded-xl p-3 flex items-center justify-between gap-4',
+          isDark
+            ? 'bg-surface/90 border-border shadow-2xl'
+            : 'bg-surface/95 border-slate-200 shadow-xl'
+        )}>
           
           {/* Active Counters */}
           <div className="flex items-center gap-3 text-xs font-mono">
-            <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="text-white font-bold">
+            <div className={cn('w-2 h-2 rounded-full animate-pulse', isDark ? 'bg-emerald-400' : 'bg-emerald-500')} />
+            <span className={cn('font-bold', isDark ? 'text-header' : 'text-slate-900')}>
               {selectedCount} of {totalColumns} Columns Active
             </span>
-            <span className="text-zinc-500 font-sans">
+            <span className={cn('font-sans', isDark ? 'text-zinc-500' : 'text-slate-500')}>
               ({selectedMeasures} Measures • {selectedDimensions} Dimensions)
             </span>
           </div>
@@ -1175,14 +1388,19 @@ const DataBriefing = () => {
           {/* Action Buttons */}
           <div className="flex items-center gap-2">
             {!canGenerate && (
-              <span className="text-[11px] text-amber-400 font-sans mr-2">
+              <span className={cn('text-[11px] font-sans mr-2', isDark ? 'text-amber-400' : 'text-amber-600 font-medium')}>
                 {!hasMeasure ? 'Select 1 measure' : 'Select 1 dimension/time'}
               </span>
             )}
 
             <button
               onClick={() => setSelected(new Set())}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-zinc-400 hover:text-zinc-200 bg-[#0B0C10] border border-zinc-800 transition-colors cursor-pointer"
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer',
+                isDark
+                  ? 'text-zinc-400 hover:text-zinc-200 bg-primary border-border'
+                  : 'text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border-slate-200'
+              )}
             >
               Reset
             </button>
@@ -1190,7 +1408,7 @@ const DataBriefing = () => {
             <button
               onClick={handleGenerate}
               disabled={!canGenerate || generating}
-              className="px-5 py-2 rounded-lg text-xs font-bold bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white shadow-lg flex items-center gap-2 transition-all cursor-pointer"
+              className="px-5 py-2 rounded-lg text-xs font-bold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-40 text-header shadow-sm flex items-center gap-2 transition-all cursor-pointer"
             >
               {generating ? (
                 <>
@@ -1199,7 +1417,6 @@ const DataBriefing = () => {
                 </>
               ) : (
                 <>
-                  <Sparkles className="w-4 h-4" />
                   Generate Dashboard
                   <ArrowRight className="w-4 h-4" />
                 </>

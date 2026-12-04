@@ -37,7 +37,7 @@ function ConnectorGrid({ onSelect }) {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
         <div className={cn(
           "flex items-center gap-1.5 p-1 rounded-lg border overflow-x-auto max-w-full transition-colors duration-300",
-          isDark ? "bg-[#131316] border-white/[0.05]" : "bg-gray-100 border-gray-200"
+          isDark ? "bg-surface border-border" : "bg-gray-100 border-border"
         )}>
           {TABS.map(tab => (
             <button
@@ -46,10 +46,10 @@ function ConnectorGrid({ onSelect }) {
               className={cn(
                 "px-3 py-1.5 text-xs font-semibold rounded-md transition-all duration-200 cursor-pointer whitespace-nowrap",
                 activeTab === tab
-                  ? "bg-orange-600 text-white shadow-md shadow-orange-950/20"
+                  ? "bg-orange-600 text-header shadow-md shadow-orange-950/20"
                   : isDark
-                    ? "text-gray-400 hover:text-white hover:bg-white/5"
-                    : "text-gray-500 hover:text-gray-900 hover:bg-gray-200"
+                    ? "text-secondary hover:text-header hover:bg-[var(--bg-active)]"
+                    : "text-muted hover:text-header hover:bg-gray-200"
               )}
             >
               {tab}
@@ -70,8 +70,8 @@ function ConnectorGrid({ onSelect }) {
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {dltLoading && (
           <div className="col-span-full flex items-center justify-center py-8 gap-2">
-            <Loader2 size={16} className="animate-spin text-gray-500" />
-            <span className={cn("text-xs font-medium", isDark ? "text-gray-500" : "text-gray-400")}>
+            <Loader2 size={16} className="animate-spin text-muted" />
+            <span className={cn("text-xs font-medium", isDark ? "text-muted" : "text-secondary")}>
               Loading available connectors...
             </span>
           </div>
@@ -91,8 +91,8 @@ function ConnectorGrid({ onSelect }) {
                 className={cn(
                   "group flex gap-5 p-6 rounded-xl border transition-all duration-300 cursor-pointer",
                   isDark
-                    ? "bg-[#131316] border-white/[0.04] hover:bg-[#18181D] hover:border-white/[0.08]"
-                    : "bg-white border-gray-200 hover:bg-gray-50 hover:border-gray-300",
+                    ? "bg-surface border-border hover:bg-[#18181D] hover:border-border"
+                    : "bg-white border-border hover:bg-primary hover:border-gray-300",
                   "hover:-translate-y-0.5"
                 )}
               >
@@ -110,7 +110,7 @@ function ConnectorGrid({ onSelect }) {
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className={cn(
                       "text-base font-semibold tracking-tight truncate transition-colors duration-300",
-                      isDark ? "text-white" : "text-gray-900"
+                      "text-header"
                     )}>{conn.name}</h3>
                     {conn.isNew && (
                       <span className="text-[9px] font-bold text-orange-500 bg-orange-500/10 px-1.5 py-0.5 rounded uppercase tracking-wider shrink-0">
@@ -131,19 +131,19 @@ function ConnectorGrid({ onSelect }) {
                   </div>
                   <p className={cn(
                     "text-xs mt-1.5 leading-relaxed line-clamp-2 transition-colors duration-300",
-                    isDark ? "text-gray-400" : "text-gray-600"
+                    isDark ? "text-secondary" : "text-muted"
                   )}>
                     {conn.desc}
                   </p>
                   <div className={cn(
                     "mt-4 pt-4 flex justify-between items-center transition-colors duration-300",
-                    isDark ? "border-t border-white/[0.03]" : "border-t border-gray-200"
+                    "border-t border-border"
                   )}>
                     <span className={cn(
                       "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold tracking-wider uppercase transition-colors duration-300",
                       isDark
-                        ? "bg-white/[0.03] text-gray-400 group-hover:bg-white/[0.06] group-hover:text-gray-300"
-                        : "bg-gray-100 text-gray-500 group-hover:bg-gray-200 group-hover:text-gray-700"
+                        ? "bg-[var(--bg-active)] text-secondary group-hover:bg-white/[0.06] group-hover:text-primary"
+                        : "bg-gray-100 text-muted group-hover:bg-gray-200 group-hover:text-gray-700"
                     )}>
                       {conn.tag}
                     </span>
@@ -160,7 +160,7 @@ function ConnectorGrid({ onSelect }) {
         {!dltLoading && filteredConnectors.length === 0 && (
           <div className={cn(
             "col-span-full py-16 text-center text-sm transition-colors duration-300",
-            isDark ? "text-gray-500" : "text-gray-400"
+            isDark ? "text-muted" : "text-secondary"
           )}>
             No connectors found matching &ldquo;{searchQuery}&rdquo;
           </div>

@@ -144,7 +144,7 @@ const DateRangeBar = ({ value, onChange }) => {
                                 <button
                                     onClick={applyCustom}
                                     disabled={!customFrom || !customTo}
-                                    className="mt-2 w-full py-2 rounded-lg bg-accent-primary text-white text-[11px] font-black uppercase tracking-widest disabled:opacity-40 disabled:cursor-not-allowed hover:bg-accent-primary-hover transition-colors"
+                                    className="mt-2 w-full py-2 rounded-lg bg-accent-primary text-header text-[11px] font-black uppercase tracking-widest disabled:opacity-40 disabled:cursor-not-allowed hover:bg-accent-primary-hover transition-colors"
                                 >
                                     Apply
                                 </button>
@@ -163,7 +163,7 @@ const DateRangeBar = ({ value, onChange }) => {
                         onClick={() => setGranularity(g.id)}
                         className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all ${
                             value?.granularity === g.id
-                                ? 'bg-accent-primary text-white shadow-sm'
+                                ? 'bg-accent-primary text-header shadow-sm'
                                 : 'text-muted hover:text-header'
                         }`}
                     >

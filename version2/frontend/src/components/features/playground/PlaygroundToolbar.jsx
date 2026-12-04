@@ -4,12 +4,12 @@ import {
   ZoomIn, ZoomOut, Maximize2, Trash2,
   Database, ChevronDown, Plus, Layers,
   Check, Loader2, RefreshCw, X, ArrowLeft,
-  Sparkles,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import useCanvasStore, { CARD_TYPES } from '../../../store/canvasStore';
 import useDatasetStore from '../../../store/datasetStore';
+import { useTheme } from '../../../store/themeStore';
 import { datasetAPI } from '../../../services/api';
 import { cn } from '../../../lib/utils';
 import Logo from '../../common/Logo';
@@ -20,11 +20,12 @@ function Tooltip({ children, label }) {
     <div className="relative group">
       {children}
       <span
-        className="absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md text-[10px] font-medium whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50"
+        className="absolute top-full mt-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md text-[10px] font-medium whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50"
         style={{
-          background: 'var(--bg-elevated)',
+          background: 'var(--bg-surface)',
           color: 'var(--text-primary)',
           border: '1px solid var(--border)',
+          boxShadow: 'var(--shadow-md)',
         }}
       >
         {label}
@@ -34,7 +35,7 @@ function Tooltip({ children, label }) {
 }
 
 /* ─── Add Card Button ─── */
-function AddCardButton({ type, onClick, isActive }) {
+function AddCardButton({ type, onClick, isActive, isDark }) {
   const meta = CARD_TYPES[type] || CARD_TYPES.text;
   const IconMap = { BarChart3, Target, FileText, Table };
   const Icon = IconMap[meta.icon] || FileText;
@@ -45,17 +46,17 @@ function AddCardButton({ type, onClick, isActive }) {
         onClick={() => onClick(type)}
         className={cn(
           "relative flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150",
-          "hover:scale-[1.02] active:scale-[0.98] select-none",
+          "hover:scale-[1.02] active:scale-[0.98] select-none hover:text-[var(--text-header)]",
           isActive ? 'ring-2' : ''
         )}
         style={{
-          background: isActive ? `${meta.accent}20` : 'var(--bg-elevated)',
+          background: isActive ? `${meta.accent}20` : (isDark ? 'var(--bg-elevated)' : 'var(--bg-primary)'),
           color: isActive ? meta.accent : 'var(--text-secondary)',
           border: `1px solid ${isActive ? meta.accent : 'var(--border)'}`,
           ringColor: meta.accent,
         }}
       >
-        <Icon className="w-3.5 h-3.5" />
+        <Icon className="w-3.5 h-3.5" style={{ color: isActive ? meta.accent : undefined }} />
         <span className="hidden sm:inline">{meta.label}</span>
       </button>
     </Tooltip>
@@ -80,9 +81,9 @@ function DatasetSelector({ selectedDataset, datasets, onSelectDataset, onRefresh
     <div className="relative" ref={ref}>
       <button
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150"
+        className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 hover:bg-[var(--bg-secondary)]"
         style={{
-          background: open ? 'var(--bg-elevated)' : 'transparent',
+          background: open ? 'var(--bg-secondary)' : 'transparent',
           color: 'var(--text-secondary)',
           border: '1px solid var(--border)',
         }}
@@ -137,9 +138,9 @@ function DatasetSelector({ selectedDataset, datasets, onSelectDataset, onRefresh
                       <button
                         key={dsId}
                         onClick={() => { onSelectDataset(ds); setOpen(false); }}
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left transition-all"
+                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left transition-all hover:bg-[var(--bg-secondary)]"
                         style={{
-                          background: isSelected ? 'var(--bg-elevated)' : 'transparent',
+                          background: isSelected ? 'var(--bg-secondary)' : 'transparent',
                           color: isSelected ? 'var(--text-header)' : 'var(--text-secondary)',
                         }}
                       >
@@ -168,6 +169,8 @@ function DatasetSelector({ selectedDataset, datasets, onSelectDataset, onRefresh
    ═══════════════════════════════════════════ */
 export default function PlaygroundToolbar({ containerRef, isChatOpen = false, onToggleChat }) {
   const navigate = useNavigate();
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
 
   const cards = useCanvasStore((s) => s.cards);
   const addCard = useCanvasStore((s) => s.addCard);
@@ -259,7 +262,7 @@ export default function PlaygroundToolbar({ containerRef, isChatOpen = false, on
         style={{
           height: 52,
           borderBottom: '1px solid var(--border)',
-          background: 'rgba(24, 24, 26, 0.90)',
+          background: isDark ? 'rgba(24, 24, 26, 0.92)' : 'rgba(255, 255, 255, 0.92)',
           backdropFilter: 'blur(12px)',
         }}
       >
@@ -267,14 +270,14 @@ export default function PlaygroundToolbar({ containerRef, isChatOpen = false, on
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={() => navigate('/app/dashboard')}
-            className="p-1.5 rounded-lg transition-all hover:bg-[rgba(255,255,255,0.06)] active:scale-95 text-[rgba(255,255,255,0.6)] hover:text-white flex items-center justify-center mr-1 cursor-pointer"
+            className="p-1.5 rounded-lg transition-all hover:bg-[var(--bg-secondary)] active:scale-95 text-[var(--text-secondary)] hover:text-[var(--text-header)] flex items-center justify-center mr-1 cursor-pointer"
             title="Exit Playground"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
           </button>
 
           <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg flex items-center justify-center bg-accent-primary/10">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center bg-[var(--accent-primary-light)]">
               <Layers className="w-3.5 h-3.5 text-accent-primary" />
             </div>
             <span className="text-sm font-semibold tracking-tight hidden sm:inline text-header">
@@ -285,7 +288,11 @@ export default function PlaygroundToolbar({ containerRef, isChatOpen = false, on
           {cardCount > 0 && (
             <div
               className="hidden md:flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium tabular-nums"
-              style={{ background: 'rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.4)' }}
+              style={{
+                background: 'var(--bg-secondary)',
+                color: 'var(--text-secondary)',
+                border: '1px solid var(--border)',
+              }}
             >
               <Layers className="w-3 h-3" />
               {cardCount} card{cardCount !== 1 ? 's' : ''}
@@ -301,6 +308,7 @@ export default function PlaygroundToolbar({ containerRef, isChatOpen = false, on
               type={type}
               onClick={addCard}
               isActive={false}
+              isDark={isDark}
             />
           ))}
         </div>
@@ -311,10 +319,10 @@ export default function PlaygroundToolbar({ containerRef, isChatOpen = false, on
           <button
             onClick={onToggleChat}
             className={cn(
-              "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 cursor-pointer border shadow-sm",
+              "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all duration-150 cursor-pointer border",
               isChatOpen
-                ? "bg-orange-500/20 text-orange-400 border-orange-500/40 shadow-orange-500/10"
-                : "bg-white/5 text-slate-200 border-white/10 hover:border-white/25 hover:text-white"
+                ? "bg-[var(--accent-primary-light)] text-[var(--accent-primary)] border-[var(--accent-primary)]/40"
+                : "bg-[var(--bg-primary)] text-[var(--text-primary)] border-[var(--border)] hover:border-[var(--border-hover)] hover:bg-[var(--bg-secondary)]"
             )}
             title="Toggle AI Assistant Sidebar"
           >
@@ -331,23 +339,22 @@ export default function PlaygroundToolbar({ containerRef, isChatOpen = false, on
             loading={dsLoading}
           />
 
-          <div className="w-px h-5" style={{ background: 'rgba(255,255,255,0.06)' }} />
+          <div className="w-px h-5" style={{ background: 'var(--border)' }} />
 
           {/* Zoom controls */}
           <div className="flex items-center gap-0.5">
             <Tooltip label="Zoom out">
               <button
                 onClick={handleZoomOut}
-                className="p-1.5 rounded-lg transition-all hover:bg-[rgba(255,255,255,0.06)] active:scale-90"
+                className="p-1.5 rounded-lg transition-all text-[var(--text-secondary)] hover:text-[var(--text-header)] hover:bg-[var(--bg-secondary)] active:scale-90"
               >
-                <ZoomOut className="w-3.5 h-3.5" style={{ color: 'rgba(255,255,255,0.5)' }} />
+                <ZoomOut className="w-3.5 h-3.5" />
               </button>
             </Tooltip>
 
             <button
               onClick={handleZoomReset}
-              className="px-2 py-1 rounded-md text-[11px] font-medium tabular-nums transition-all hover:bg-[rgba(255,255,255,0.06)]"
-              style={{ color: 'rgba(255,255,255,0.4)' }}
+              className="px-2 py-1 rounded-md text-[11px] font-medium tabular-nums transition-all text-[var(--text-secondary)] hover:text-[var(--text-header)] hover:bg-[var(--bg-secondary)]"
             >
               {zoomPercent}%
             </button>
@@ -355,23 +362,23 @@ export default function PlaygroundToolbar({ containerRef, isChatOpen = false, on
             <Tooltip label="Zoom in">
               <button
                 onClick={handleZoomIn}
-                className="p-1.5 rounded-lg transition-all hover:bg-[rgba(255,255,255,0.06)] active:scale-90"
+                className="p-1.5 rounded-lg transition-all text-[var(--text-secondary)] hover:text-[var(--text-header)] hover:bg-[var(--bg-secondary)] active:scale-90"
               >
-                <ZoomIn className="w-3.5 h-3.5" style={{ color: 'rgba(255,255,255,0.5)' }} />
+                <ZoomIn className="w-3.5 h-3.5" />
               </button>
             </Tooltip>
           </div>
 
-          <div className="w-px h-5" style={{ background: 'rgba(255,255,255,0.06)' }} />
+          <div className="w-px h-5" style={{ background: 'var(--border)' }} />
 
           {/* Delete selected card */}
           {selectedCard && (
             <Tooltip label="Delete card">
               <button
                 onClick={() => deleteCard(selectedCardId)}
-                className="p-1.5 rounded-lg transition-all hover:bg-red-500/15 active:scale-90"
+                className="p-1.5 rounded-lg transition-all text-[var(--accent-error)] hover:bg-red-500/15 active:scale-90"
               >
-                <Trash2 className="w-3.5 h-3.5" style={{ color: 'rgba(239,68,68,0.7)' }} />
+                <Trash2 className="w-3.5 h-3.5" />
               </button>
             </Tooltip>
           )}
@@ -381,9 +388,9 @@ export default function PlaygroundToolbar({ containerRef, isChatOpen = false, on
             <Tooltip label="Clear canvas">
               <button
                 onClick={() => setShowClearConfirm(true)}
-                className="p-1.5 rounded-lg transition-all hover:bg-[rgba(255,255,255,0.06)] active:scale-90"
+                className="p-1.5 rounded-lg transition-all text-[var(--text-secondary)] hover:text-[var(--text-header)] hover:bg-[var(--bg-secondary)] active:scale-90"
               >
-                <X className="w-3.5 h-3.5" style={{ color: 'rgba(255,255,255,0.4)' }} />
+                <X className="w-3.5 h-3.5" />
               </button>
             </Tooltip>
           )}

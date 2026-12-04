@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useRef } from 'react';
 import {
     BarChart3, TrendingUp, AlertTriangle, Activity, Link2, PieChart,
-    GitCompare, Target, Sparkles, RefreshCw, Info, ChevronDown
+    GitCompare, Target, RefreshCw, Info, ChevronDown
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '../../../lib/utils';
@@ -21,7 +21,7 @@ const BADGE_COLORS = {
     'KEY FINDING': 'bg-teal-500/20 text-teal-400 border-teal-500/30',
     'ANOMALY DETECTED': 'bg-red-500/20 text-red-400 border-red-500/30',
     'STRONG TREND': 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30',
-    'RELATIONSHIP': 'bg-orange-500/20 text-orange-400 border-orange-500/30',
+    'RELATIONSHIP': 'bg-accent-primary-light text-orange-400 border-orange-500/30',
     'DISTRIBUTION': 'bg-amber-500/20 text-amber-400 border-amber-500/30',
     'COMPOSITION': 'bg-cyan-500/20 text-cyan-400 border-cyan-500/30',
     'COMPARISON': 'bg-blue-500/20 text-blue-400 border-blue-500/30',
@@ -127,7 +127,7 @@ const ChartCanvas = ({ chartData, chartConfig, loading, onAskAI, onReset }) => {
                             transition={{ duration: 1.8, repeat: Infinity, ease: 'linear' }}
                             className="absolute inset-0 rounded-xl border-2 border-accent-primary/10 border-t-accent-primary"
                         />
-                        <Sparkles size={20} className="absolute inset-0 m-auto text-accent-primary" />
+                        <Target size={20} className="absolute inset-0 m-auto text-accent-primary" />
                     </div>
                     {/* skeleton bars */}
                     <div className="flex items-end gap-1.5 justify-center h-12 mt-3">
@@ -161,7 +161,7 @@ const ChartCanvas = ({ chartData, chartConfig, loading, onAskAI, onReset }) => {
                     </p>
                     <button
                         onClick={onReset}
-                        className="px-5 py-2 rounded-lg bg-accent-primary text-white text-[11px] font-black uppercase tracking-widest hover:bg-accent-primary-hover transition-all flex items-center gap-2 mx-auto"
+                        className="px-5 py-2 rounded-lg bg-accent-primary text-header text-[11px] font-black uppercase tracking-widest hover:bg-accent-primary-hover transition-all flex items-center gap-2 mx-auto"
                     >
                         <RefreshCw size={12} />
                         Reset Axes
@@ -232,9 +232,8 @@ const ChartCanvas = ({ chartData, chartConfig, loading, onAskAI, onReset }) => {
                 {/* Deep Analysis */}
                 <button
                     onClick={() => onAskAI?.()}
-                    className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-primary/10 text-accent-primary text-[10px] font-black uppercase tracking-widest hover:bg-accent-primary hover:text-white transition-all"
+                    className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent-primary/10 text-accent-primary text-[10px] font-black uppercase tracking-widest hover:bg-accent-primary hover:text-header transition-all"
                 >
-                    <Sparkles size={11} />
                     Analyze
                 </button>
             </div>

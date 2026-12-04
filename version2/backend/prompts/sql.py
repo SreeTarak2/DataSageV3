@@ -21,6 +21,15 @@ def _budget_text(text: str, max_tokens: int, label: str) -> str:
     return trim_to_token_limit(text, max_tokens, label)
 
 
+def _cap_column_list(columns: List[str], max_cols: int = 150) -> str:
+    """Render the column whitelist, capped so wide datasets can't bloat the
+    prompt (the whitelist must stay smaller than the schema budget)."""
+    if len(columns) <= max_cols:
+        return "\n".join(f"  - {c}" for c in columns)
+    shown = "\n".join(f"  - {c}" for c in columns[:max_cols])
+    return f"{shown}\n  ... ({len(columns) - max_cols} more columns — see DATASET SCHEMA)"
+
+
 # =============================================================================
 # QUERY REWRITE PROMPT
 # =============================================================================
@@ -123,7 +132,7 @@ def get_sql_generation_prompt(
     logger = logging.getLogger(__name__)
 
     if allowed_columns:
-        col_list = "\n".join(f"  - {c}" for c in allowed_columns)
+        col_list = _cap_column_list(allowed_columns)
         whitelist_block = (
             "## EXACT COLUMN NAMES - THE ONLY ALLOWED IDENTIFIERS\n"
             "The following are the ONLY column names you may use in SQL.\n"
@@ -133,7 +142,7 @@ def get_sql_generation_prompt(
     else:
         parsed = _parse_columns_from_schema(column_schema)
         if parsed:
-            col_list = "\n".join(f"  - {c}" for c in parsed)
+            col_list = _cap_column_list(parsed)
             whitelist_block = (
                 "## EXACT COLUMN NAMES - ONLY THESE ALLOWED\n"
                 f"{col_list}\n\n"
@@ -243,10 +252,14 @@ ALWAYS:
   1. Output ONLY raw SQL
   2. Use EXACT column names from schema
   3. FROM data (table name)
-  4. ILIKE for strings
-  5. COALESCE or IS NOT NULL
-  6. ORDER BY + LIMIT for GROUP BY
-  7. WITH for subqueries
+  4. The ONLY table is `data`: never alias it (no "FROM data d"), never
+     reference any other table name, and always reference columns
+     UNQUALIFIED (never "d.col" or "x.col") — qualified references to an
+     undefined alias crash with Binder Error "Referenced table ... not found"
+  5. ILIKE for strings
+  6. COALESCE or IS NOT NULL
+  7. ORDER BY + LIMIT for GROUP BY
+  8. WITH for subqueries
 
 NEVER:
   9. Append ? to columns
@@ -282,7 +295,7 @@ def get_direct_sql_prompt(
 ) -> str:
     """Production NLQ→SQL prompt: outputs raw SQL (Arctic-native format)."""
     if allowed_columns:
-        col_list = "\n".join(f'  - "{c}"' for c in allowed_columns)
+        col_list = "\n".join(f'  - "{c}"' for c in allowed_columns[:150])
         whitelist_block = (
             "## EXACT COLUMN NAMES — ONLY THESE ARE VALID IN SQL\n"
             f"{col_list}\n\n"
@@ -292,7 +305,7 @@ def get_direct_sql_prompt(
     else:
         parsed = _parse_columns_from_schema(column_schema)
         if parsed:
-            col_list = "\n".join(f'  - "{c}"' for c in parsed)
+            col_list = "\n".join(f'  - "{c}"' for c in parsed[:150])
             whitelist_block = f"## ALLOWED COLUMNS\n{col_list}\n\n"
         else:
             whitelist_block = "Use ONLY columns from DATASET SCHEMA.\n"
@@ -323,7 +336,10 @@ Table name: data
 2. Use "double quotes" for column names (DuckDB does NOT support backticks).
 3. CRITICAL: You MUST ONLY use column names from the EXACT COLUMN NAMES list above.
    Do NOT invent columns. If the question asks about a column not in the list, pick the closest match.
-4. FROM data (the table name is "data").
+4. FROM data (the table name is "data"). The ONLY table is "data": never
+   alias it (no "FROM data d"), never reference any other table name, and
+   always reference columns UNQUALIFIED (never "d.col") — qualified refs to
+   an undefined alias crash with Binder Error "Referenced table ... not found".
 5. For string matching, use ILIKE (case-insensitive) not LIKE.
 6. For "top N" or "best/worst", use ORDER BY ... DESC/ASC LIMIT N.
 7. For aggregation, use GROUP BY + SUM/AVG/COUNT/MIN/MAX.

@@ -3,6 +3,7 @@ import json
 import os
 import time
 import asyncio
+from contextlib import aclosing
 from pathlib import Path
 from uuid import uuid4
 from typing import Dict, Optional
@@ -239,18 +240,45 @@ async def websocket_chat(websocket: WebSocket, token: Optional[str] = None):
 
     user = await auth_service.get_user_from_token(token) if token else None
 
-    if not user:
-        dev_user_id = getattr(settings, "DEV_USER_ID", "default_user")
-        if getattr(settings, "ENVIRONMENT", "development") == "development" or getattr(settings, "DEBUG", True) or not getattr(settings, "REQUIRE_AUTH", False):
-            user = {"id": dev_user_id, "workspace_id": "default_workspace"}
+    # Fail closed: an unauthenticated socket is rejected unless the operator
+    # explicitly opted into the anonymous dev identity. The bypass is a single
+    # explicit flag (default off) and is hard-disabled in production, so a
+    # missing token can never silently resolve to another user's workspace.
+    if not user and settings.WS_DEV_AUTH_BYPASS:
+        if settings.ENVIRONMENT == "production":
+            logger.error(
+                "WS_DEV_AUTH_BYPASS is enabled while ENVIRONMENT=production; "
+                "ignoring it and requiring authentication."
+            )
         else:
-            await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required. Please provide a valid token.")
-            return
+            logger.warning(
+                "WebSocket auth bypass active (WS_DEV_AUTH_BYPASS=true): "
+                "authenticating anonymous socket as %s",
+                settings.DEV_USER_ID,
+            )
+            user = {
+                "id": settings.DEV_USER_ID,
+                "workspace_id": "default_workspace",
+            }
+
+    if not user:
+        logger.warning(
+            "Rejected unauthenticated WebSocket connection from %s",
+            websocket.client.host if websocket.client else "unknown",
+        )
+        await websocket.close(
+            code=status.WS_1008_POLICY_VIOLATION,
+            reason="Authentication required. Please provide a valid token.",
+        )
+        return
 
     await websocket.accept()
 
     user_id = user["id"]
-    workspace_id = user.get("workspace_id", user_id)
+    workspace_id = user.get("workspace_id")
+    if not workspace_id:
+        from services.workspace import workspace_service
+        workspace_id = await workspace_service.resolve_effective_workspace_id(None, user_id)
     event_logger.start_session(user_id, workspace_id)
 
     try:
@@ -413,7 +441,6 @@ async def websocket_chat(websocket: WebSocket, token: Optional[str] = None):
                             ChatPipeline.process_streaming().
                             """
                             BACKPRESSURE_LIMIT = 256  # max queued chunks
-                            SEND_TIMEOUT = 30.0       # max seconds to send one chunk
 
                             queue: asyncio.Queue = asyncio.Queue(maxsize=BACKPRESSURE_LIMIT)
                             producer_done = asyncio.Event()
@@ -445,26 +472,31 @@ async def websocket_chat(websocket: WebSocket, token: Optional[str] = None):
                                 )
 
                                 try:
-                                    async for chunk in chat_pipeline.process_streaming(
+                                    stream = chat_pipeline.process_streaming(
                                         query=p.get("message", "").strip(),
                                         dataset_id=p.get("datasetId"),
                                         user_id=user["id"],
                                         conversation_id=p.get("conversationId"),
                                         mode=p.get("mode", "analyst"),
                                         workspace_id=workspace_id,
-                                    ):
-                                        if producer_done.is_set():
-                                            logger.info(f"Producer stopping early for {cid} (consumer disconnected)")
-                                            return
-                                        try:
-                                            await asyncio.wait_for(
-                                                queue.put(("chunk", chunk)),
-                                                timeout=5.0,
-                                            )
-                                        except asyncio.TimeoutError:
-                                            logger.warning(f"Producer put timed out for {cid} — consumer likely disconnected")
-                                            return
-                                        chunk_count += 1
+                                        preferred_provider=p.get("provider"),
+                                        preferred_model=p.get("model"),
+                                        reasoning_effort=p.get("reasoningEffort"),
+                                    )
+                                    async with aclosing(stream):
+                                        async for chunk in stream:
+                                            if producer_done.is_set():
+                                                logger.info(f"Producer stopping early for {cid} (consumer disconnected)")
+                                                return
+                                            try:
+                                                await asyncio.wait_for(
+                                                    queue.put(("chunk", chunk)),
+                                                    timeout=5.0,
+                                                )
+                                            except asyncio.TimeoutError:
+                                                logger.warning(f"Producer put timed out for {cid} — consumer likely disconnected")
+                                                return
+                                            chunk_count += 1
                                 except asyncio.CancelledError:
                                     logger.info(f"Stream producer cancelled for {cid}")
                                     raise
@@ -502,16 +534,7 @@ async def websocket_chat(websocket: WebSocket, token: Optional[str] = None):
                                 sent_count = 0
                                 try:
                                     while True:
-                                        try:
-                                            msg_type, msg_data = await asyncio.wait_for(
-                                                queue.get(), timeout=SEND_TIMEOUT
-                                            )
-                                        except asyncio.TimeoutError:
-                                            logger.warning(
-                                                f"Stream consumer timeout after {SEND_TIMEOUT}s "
-                                                f"for {cid} (sent {sent_count} chunks)"
-                                            )
-                                            break
+                                        msg_type, msg_data = await queue.get()
 
                                         if msg_type == "done":
                                             break
@@ -602,6 +625,9 @@ async def websocket_chat(websocket: WebSocket, token: Optional[str] = None):
                                     user_id=user["id"],
                                     conversation_id=p.get("conversationId"),
                                     workspace_id=workspace_id,
+                                    preferred_provider=p.get("provider"),
+                                    preferred_model=p.get("model"),
+                                    reasoning_effort=p.get("reasoningEffort"),
                                 )
 
                                 await safe_send(
@@ -612,8 +638,11 @@ async def websocket_chat(websocket: WebSocket, token: Optional[str] = None):
                                         "message": result.response_text,
                                         "chartConfig": result.chart_config,
                                         "follow_up_suggestions": result.follow_up_suggestions,
+                                        # ── "Show work" payload: SQL + provenance for verification ──
+                                        "sql": result.sql,
+                                        "showWork": result.show_work,
                                         # ── Backward-compatible fields (safe defaults) ──
-                                        "resultTable": None,
+                                        "resultTable": result.result_table,
                                         "technicalDetails": None,
                                         "insights": [],
                                         "data_summary": "",
@@ -692,7 +721,6 @@ async def websocket_chat(websocket: WebSocket, token: Optional[str] = None):
                     from db.database import get_database as _get_db
 
                     BACKPRESSURE_LIMIT = 256
-                    SEND_TIMEOUT = 30.0
                     queue: asyncio.Queue = asyncio.Queue(maxsize=BACKPRESSURE_LIMIT)
                     producer_done = asyncio.Event()
                     chunk_count = 0
@@ -740,23 +768,25 @@ async def websocket_chat(websocket: WebSocket, token: Optional[str] = None):
                         nonlocal chunk_count
                         accumulated_text = ""
                         try:
-                            async for chunk in chat_pipeline.process_streaming(
+                            stream = chat_pipeline.process_streaming(
                                 query=parent_content,
                                 dataset_id=ds_id,
                                 user_id=usr["id"],
                                 conversation_id=conv_id,
                                 skip_persist=True,
                                 workspace_id=workspace_id,
-                            ):
-                                if producer_done.is_set():
-                                    return
-                                if chunk.get("type") == "token":
-                                    accumulated_text += chunk.get("content", "")
-                                try:
-                                    await asyncio.wait_for(queue.put(("chunk", chunk)), timeout=5.0)
-                                except asyncio.TimeoutError:
-                                    return
-                                chunk_count += 1
+                            )
+                            async with aclosing(stream):
+                                async for chunk in stream:
+                                    if producer_done.is_set():
+                                        return
+                                    if chunk.get("type") == "token":
+                                        accumulated_text += chunk.get("content", "")
+                                    try:
+                                        await asyncio.wait_for(queue.put(("chunk", chunk)), timeout=5.0)
+                                    except asyncio.TimeoutError:
+                                        return
+                                    chunk_count += 1
                         except asyncio.CancelledError:
                             raise
                         except Exception as e:
@@ -789,10 +819,7 @@ async def websocket_chat(websocket: WebSocket, token: Optional[str] = None):
                         sent_count = 0
                         try:
                             while True:
-                                try:
-                                    msg_type, msg_data = await asyncio.wait_for(queue.get(), timeout=SEND_TIMEOUT)
-                                except asyncio.TimeoutError:
-                                    break
+                                msg_type, msg_data = await queue.get()
                                 if msg_type == "regen_done":
                                     await safe_send({
                                         "type": "regenerate_complete",

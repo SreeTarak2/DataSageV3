@@ -131,7 +131,7 @@ const UploadModal = ({ isOpen, onClose, onProcessingStart, fileOnly = true }) =>
     <AnimatePresence>
       {isOpen && !isDbModalOpen && (
         <div 
-          className="fixed inset-0 z-[150] flex items-center justify-center p-4 backdrop-blur-md bg-black/60"
+          className="fixed inset-0 z-[150] flex items-center justify-center p-4 backdrop-blur-md bg-[var(--bg-overlay)]"
           onClick={onClose}
         >
           <motion.div
@@ -140,7 +140,7 @@ const UploadModal = ({ isOpen, onClose, onProcessingStart, fileOnly = true }) =>
             exit={{ opacity: 0, scale: 0.98, y: 8 }}
             className={`relative w-full max-w-xl border shadow-2xl rounded-xl p-6 md:p-8 overflow-hidden transition-all duration-300 ${
               isDark 
-                ? 'bg-[#0B0C0E] border-zinc-800/80 shadow-[0_0_50px_rgba(0,0,0,0.8)]' 
+                ? 'bg-[#0B0C0E] border-border shadow-[0_0_50px_rgba(0,0,0,0.8)]' 
                 : 'bg-white border-zinc-200 shadow-[0_0_50px_rgba(0,0,0,0.05)]'
             }`}
             onClick={e => e.stopPropagation()}
@@ -148,17 +148,17 @@ const UploadModal = ({ isOpen, onClose, onProcessingStart, fileOnly = true }) =>
             {/* Modal Header */}
             <div className="flex items-start justify-between mb-6">
               <div>
-                <h3 className={`text-lg font-semibold tracking-tight ${isDark ? 'text-zinc-100' : 'text-zinc-900'}`}>
+                <h3 className={`text-lg font-semibold tracking-tight ${isDark ? 'text-header' : 'text-zinc-900'}`}>
                   Upload dataset
                 </h3>
-                <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-secondary' : 'text-muted'}`}>
                   Select a CSV or Excel file to begin your analysis. Your data is encrypted and secure.
                 </p>
               </div>
               <button 
                 onClick={onClose}
                 className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                  isDark ? 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900' : 'text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100'
+                  isDark ? 'text-muted hover:text-primary hover:bg-active' : 'text-secondary hover:text-zinc-700 hover:bg-zinc-100'
                 }`}
                 aria-label="Close modal"
               >
@@ -172,14 +172,14 @@ const UploadModal = ({ isOpen, onClose, onProcessingStart, fileOnly = true }) =>
                 /* Progress Monitor */
                 <div className="py-6">
                   <div className="flex items-center justify-between mb-3">
-                    <span className={`text-xs font-medium ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                    <span className={`text-xs font-medium ${isDark ? 'text-secondary' : 'text-zinc-600'}`}>
                       Uploading and analyzing dataset...
                     </span>
-                    <span className={`text-xs font-semibold ${isDark ? 'text-zinc-300' : 'text-zinc-800'}`}>
+                    <span className={`text-xs font-semibold ${isDark ? 'text-primary' : 'text-zinc-800'}`}>
                       {uploadProgress}%
                     </span>
                   </div>
-                  <div className={`w-full h-1 rounded-full overflow-hidden ${isDark ? 'bg-zinc-800' : 'bg-zinc-100'}`}>
+                  <div className={`w-full h-1 rounded-full overflow-hidden ${isDark ? 'bg-elevated' : 'bg-zinc-100'}`}>
                     <motion.div 
                       className="bg-orange-500 h-full"
                       initial={{ width: 0 }}
@@ -196,25 +196,25 @@ const UploadModal = ({ isOpen, onClose, onProcessingStart, fileOnly = true }) =>
                     isDragActive 
                       ? 'border-orange-500 bg-orange-500/[0.01]' 
                       : isDark 
-                        ? 'border-zinc-800 bg-zinc-900/[0.15] hover:border-zinc-700 hover:bg-zinc-900/[0.25]' 
+                        ? 'border-border bg-surface/[0.15] hover:border-[var(--border-hover)] hover:bg-active/[0.25]' 
                         : 'border-zinc-200 bg-zinc-50/50 hover:border-zinc-300 hover:bg-zinc-50'
                   }`}
                 >
                   <input {...getInputProps()} />
                   
                   <div className={`p-3 rounded-lg border mb-4 ${
-                    isDark ? 'bg-zinc-900 border-zinc-800 text-zinc-400' : 'bg-white border-zinc-200 text-zinc-500'
+                    isDark ? 'bg-surface border-border text-secondary' : 'bg-white border-zinc-200 text-muted'
                   }`}>
                     <Upload size={20} />
                   </div>
                   
                   <h4 className={`text-sm font-medium mb-1 ${
-                    isDark ? 'text-zinc-200' : 'text-zinc-700'
+                    isDark ? 'text-primary' : 'text-zinc-700'
                   }`}>
                     {isDragActive ? 'Drop your file here' : 'Click to upload or drag and drop'}
                   </h4>
                   <p className={`text-xs ${
-                    isDark ? 'text-zinc-500' : 'text-zinc-400'
+                    isDark ? 'text-muted' : 'text-secondary'
                   }`}>
                     CSV, XLS, or XLSX up to 256MB
                   </p>
@@ -224,18 +224,18 @@ const UploadModal = ({ isOpen, onClose, onProcessingStart, fileOnly = true }) =>
                 <div className="space-y-6">
                   {/* File preview */}
                   <div className={`flex items-center gap-3 p-4 border rounded-lg ${
-                    isDark ? 'bg-zinc-900/10 border-zinc-800/80' : 'bg-zinc-50/30 border-zinc-200'
+                    isDark ? 'bg-surface/10 border-border' : 'bg-zinc-50/30 border-zinc-200'
                   }`}>
                     <div className={`p-2.5 rounded-lg border ${
-                      isDark ? 'bg-zinc-900 border-zinc-800 text-orange-500' : 'bg-white border-zinc-200 text-orange-600'
+                      isDark ? 'bg-surface border-border text-orange-500' : 'bg-white border-zinc-200 text-orange-600'
                     }`}>
                       <FileText size={18} />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className={`text-sm font-medium truncate ${isDark ? 'text-zinc-200' : 'text-zinc-800'}`}>
+                      <p className={`text-sm font-medium truncate ${isDark ? 'text-primary' : 'text-zinc-800'}`}>
                         {stagedFile.name}
                       </p>
-                      <p className={`text-xs mt-0.5 ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                      <p className={`text-xs mt-0.5 ${isDark ? 'text-muted' : 'text-secondary'}`}>
                         {formatFileSize(stagedFile.size)}
                       </p>
                     </div>
@@ -243,7 +243,7 @@ const UploadModal = ({ isOpen, onClose, onProcessingStart, fileOnly = true }) =>
                       onClick={() => setStagedFile(null)}
                       className={`text-xs font-medium px-3 py-1.5 border rounded-md transition-colors cursor-pointer ${
                         isDark 
-                          ? 'text-zinc-400 border-zinc-800 hover:text-zinc-200 hover:bg-zinc-900' 
+                          ? 'text-secondary border-border hover:text-primary hover:bg-active' 
                           : 'text-zinc-600 border-zinc-200 hover:text-zinc-900 hover:bg-zinc-100'
                       }`}
                     >
@@ -260,8 +260,8 @@ const UploadModal = ({ isOpen, onClose, onProcessingStart, fileOnly = true }) =>
                       disabled={uploading}
                       className={`w-full py-2.5 px-4 text-sm font-semibold rounded-lg transition-all duration-200 cursor-pointer flex items-center justify-center gap-2 ${
                         isDark
-                          ? 'bg-orange-500 hover:bg-orange-600 text-white shadow-lg shadow-orange-950/20'
-                          : 'bg-zinc-950 hover:bg-zinc-900 text-white shadow-sm'
+                          ? 'bg-orange-500 hover:bg-orange-600 text-header shadow-lg shadow-orange-950/20'
+                          : 'bg-primary hover:bg-active text-header shadow-sm'
                       } disabled:opacity-40 disabled:cursor-not-allowed`}
                     >
                       {uploading ? 'Processing...' : (
@@ -281,7 +281,7 @@ const UploadModal = ({ isOpen, onClose, onProcessingStart, fileOnly = true }) =>
                   <button
                     onClick={() => setIsDbModalOpen(true)}
                     className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                      isDark ? 'text-zinc-400 hover:text-orange-500' : 'text-zinc-500 hover:text-orange-600'
+                      isDark ? 'text-secondary hover:text-orange-500' : 'text-muted hover:text-orange-600'
                     }`}
                   >
                     <Database size={13} />

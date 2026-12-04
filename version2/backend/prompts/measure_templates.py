@@ -20,8 +20,12 @@ def measure_all_templates() -> dict[str, dict]:
     Returns a dict mapping role → {template_tokens, completion_reserve, min_window, unsafe_models}
     """
     try:
-        # Import from correct locations
-        from core import prompt_templates
+        from prompts.chart import get_chart_recommendation_prompt
+        from prompts.sql import (
+            get_insight_generation_prompt,
+            get_memory_extraction_prompt,
+            get_sql_generation_prompt,
+        )
         from prompts.token_budget import (
             count_tokens,
             COMPLETION_RESERVES,
@@ -37,7 +41,7 @@ def measure_all_templates() -> dict[str, dict]:
     checks = [
         (
             "sql_generator",
-            lambda: prompt_templates.get_sql_generation_prompt(
+            lambda: get_sql_generation_prompt(
                 column_schema="",
                 sample_data="",
                 data_stats="",
@@ -48,22 +52,22 @@ def measure_all_templates() -> dict[str, dict]:
         ),
         (
             "chart_engine",
-            lambda: prompt_templates.get_chart_recommendation_prompt(
+            lambda: get_chart_recommendation_prompt(
                 dataset_context="", include_context=False
             ),
         ),
         (
             "insight_generator",
-            lambda: prompts.sql.get_insight_generation_prompt(
+            lambda: get_insight_generation_prompt(
                 dataset_context="",
-                charts_text="",
-                kpis_text="",
+                charts_text="Example chart summary",
+                kpis_text="Example KPI summary",
                 include_dataset_context=False,
             ),
         ),
         (
             "memory_extraction",
-            lambda: prompt_templates.get_memory_extraction_prompt(""),
+            lambda: get_memory_extraction_prompt(""),
         ),
     ]
 

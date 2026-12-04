@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   BadgeCheck,
+  BarChart3,
   BellRing,
   BrainCircuit,
   CalendarClock,
@@ -47,6 +48,7 @@ import { agenticAPI, privacyAPI, datasetAPI } from "../../services/api";
 import { useWorkspacePermission } from "../../hooks/useWorkspacePermission";
 import TeamManagement from "../../components/features/workspace/TeamManagement";
 import ApiKeysSection from "../../components/features/api-keys/ApiKeysSection";
+import UsageSection from "../../components/features/usage/UsageSection";
 import SessionsSection from "../../components/features/sessions/SessionsSection";
 
 /* ─── Constants ─── */
@@ -57,6 +59,7 @@ const ACCOUNT_TABS = [
   { id: "notifications", label: "Notifications", icon: BellRing },
   { id: "security", label: "Security & Privacy", icon: Shield },
   { id: "api-keys", label: "API Keys", icon: KeyRound },
+  { id: "usage", label: "Usage", icon: BarChart3 },
 ];
 
 const WORKSPACE_TABS = (canEditSettings) => {
@@ -1058,6 +1061,7 @@ const SettingsPage = () => {
   );
 
   const renderApiKeysTab = () => <ApiKeysSection />;
+  const renderUsageTab = () => <UsageSection />;
 
   const TAB_RENDERERS = {
     general: renderAccountTab,
@@ -1067,6 +1071,7 @@ const SettingsPage = () => {
     notifications: renderNotificationsTab,
     security: renderCombinedSecurityTab,
     "api-keys": renderApiKeysTab,
+    usage: renderUsageTab,
     billing: () => <PlaceholderTab title="Billing" desc="Manage your subscription and billing details." />,
     team: renderTeamTab,
     advanced: () => <PlaceholderTab title="Advanced Settings" desc="Configure advanced workspace settings." />,

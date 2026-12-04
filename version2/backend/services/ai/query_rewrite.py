@@ -31,6 +31,7 @@ from typing import Optional
 
 from llm.router import llm_router
 from prompts.sql import REWRITE_SYSTEM_PROMPT
+from prompts.guards import _METADATA_VOCAB, _is_metadata_question
 
 logger = logging.getLogger(__name__)
 
@@ -63,65 +64,100 @@ class QueryUnderstanding:
 # =============================================================================
 # VOCABULARY FINGERPRINTS  (rule-based pre-classifier — no LLM call needed)
 # =============================================================================
+# _METADATA_VOCAB / _is_metadata_question are imported from prompts.guards
+# (canonical definitions — single source of truth).
 
-# Vocabulary for metadata question detection.
-# Substring-based (not regex) — easy to extend, no false positives on data queries.
-_METADATA_VOCAB: frozenset = frozenset(
-    {
-        "column",
-        "columns",
-        "field",
-        "fields",
-        "schema",
-        "structure",
-        "data type",
-        "data types",
-        "dtype",
-        "dtypes",
-        "describe",
-        "what data",
-        "what information",
-        "what variables",
-        "attributes",
-        "header",
-        "headers",
-        "available data",
-        "what columns",
-        "column name",
-        "column names",
-        "what fields",
-        "list of columns",
-        "list columns",
-        "what can i ask",
-        "what can you tell",
-    }
-)
 
-# Vocabulary for obvious conversational / off-topic detection (fast-path only).
-# Intentionally narrow — nuanced cases go to the full LLM intent path.
-_CONVERSATIONAL_VOCAB: frozenset = frozenset(
-    {
-        "hello",
-        "hi there",
-        "hey there",
-        "how are you",
-        "what's up",
-        "good morning",
-        "good evening",
-        "good night",
-        "tell me a joke",
-        "who are you",
-        "what is your name",
-        "who made you",
-        "what can you do",
-    }
+_CHART_NOUN_RE = re.compile(
+    r"\b(charts?|plots?|graphs?|visualizations?|visualisations?|multi[- ]?series"
+    r"|heatmaps?|funnel|histograms?|boxplots?|box plot|scatter plots?|scatter|donut)\b",
+    re.IGNORECASE,
 )
 
 
-def _is_metadata_question(query: str) -> bool:
-    """Vocabulary-based metadata detection — runs in microseconds, no LLM."""
+def _is_chart_capability_question(query: str) -> bool:
+    """True for questions about WHETHER charts are possible — e.g.
+    "do we have any multi-series charts in our data?" — as opposed to
+    requests to plot data ("show me a chart of revenue by month",
+    "can you draw a multi-series chart ..."), which must stay on the
+    SQL path. Deterministic, no LLM call."""
     q = query.lower()
-    return any(term in q for term in _METADATA_VOCAB)
+    if not _CHART_NOUN_RE.search(q):
+        return False
+    # Explicit capability phrasing about kinds/types of charts
+    if re.search(r"\bwhat (kinds|types) of\b", q):
+        return True
+    # Capability/possession phrasing — tight patterns so a later "have" in
+    # "...data that you have provided" can never false-match.
+    if re.search(r"\b(do|does|did)\b[^.?]*\b(have|any)\b", q):
+        return True
+    if re.search(
+        r"\b(can|could|is|are|was|were|does|did|do)\b[^.?]*"
+        r"\b(possible|support\w*|allow\w*|enable\w*|available|permitted|any)\b",
+        q,
+    ):
+        return True
+    # Bare capability question ending right at the noun, no data object:
+    # "can you draw charts?" / "do you support line charts?" — but NOT
+    # "can you draw a multi-series chart by considering the above data"
+    # (trailing data reference keeps it a request below).
+    if re.search(
+        r"\b(can|could|will|would|do|does|did|is|are)\s+(you|we|i|it|this)\s+"
+        r"(draw|make|create|show|plot|generate|build|produce|give)\s+"
+        r"(me\s+)?(charts?|plots?|graphs?|visualizations?|visualisations?)\s*\??\s*$",
+        q,
+    ):
+        return True
+    if re.search(
+        r"\b(charts?|plots?|graphs?|visualizations?|visualisations?)\s+"
+        r"(can|could|do|does|are|supported|possible|available)\b",
+        q,
+    ):
+        return True
+    # Imperative request to produce a chart — even phrased as a question
+    # ("can you draw a multi-series chart by considering the above data").
+    if re.search(
+        r"\b(draw|plot|graph|visualize|visualise|show|make|create|build|generate|display|give)\b",
+        q,
+    ):
+        return False
+    # Data request: "chart of X", "graph of X"
+    if re.search(
+        r"\b(charts?|plots?|graphs?|visualizations?|visualisations?)\s+of\b", q
+    ):
+        return False
+    return False
+
+
+_CHART_REQUEST_VERB_RE = re.compile(
+    r"\b(draw|plot|graph|visualize|visualise|show|make|create|build|generate|display|give)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_chart_request(query: str) -> bool:
+    """True when the user asks to PRODUCE a chart from data — even phrased as a
+    question or referencing the previous answer ("can you show a multi-series
+    chart by considering the above columns"). Such queries must always route
+    to sql; the LLM intent path must never downgrade them to metadata or
+    conversational."""
+    q = query.lower()
+    # Capability questions ("can you draw charts?") are not requests, even
+    # though they contain a chart noun + verb — check first so standalone
+    # callers (snippet budget, chart plan) agree with the pipeline routing.
+    if _is_chart_capability_question(query):
+        return False
+    if _CHART_NOUN_RE.search(q) and _CHART_REQUEST_VERB_RE.search(q):
+        return True
+    # "chart of revenue by month", "heatmap of stress by country" — a chart
+    # noun with a data object is a request even without an imperative verb.
+    return bool(
+        re.search(
+            r"\b(charts?|plots?|graphs?|visualizations?|visualisations?|heatmaps?"
+            r"|funnel|histograms?|boxplots?|box plot|scatter|donut)\s+of\b",
+            q,
+        )
+    )
 
 
 def _fast_routing(query: str) -> str:
@@ -130,7 +166,7 @@ def _fast_routing(query: str) -> str:
     Returns "metadata" | "sql" only — conversational detection is left to
     the full LLM intent path because false positives are too risky.
     """
-    if _is_metadata_question(query):
+    if _is_metadata_question(query) or _is_chart_capability_question(query):
         return "metadata"
     return "sql"
 
@@ -394,8 +430,16 @@ OUTPUT FORMAT — return ONLY valid JSON
 }}
 
 routing values:
-  "sql"           → needs actual data retrieval (query, aggregate, filter, chart, trend)
-  "metadata"      → about dataset structure (column names, schema, data types, what fields)
+  "sql"           → needs actual data retrieval or a chart PRODUCED from the data:
+                    query, aggregate, filter, trend — AND any request to draw/plot/
+                    show/make a chart, EVEN IF PHRASED AS A QUESTION
+                    ("can you draw a multi-series chart...", "show me a plot of X")
+  "metadata"      → questions about WHETHER something is possible or what the dataset
+                    contains — capability/structure questions only:
+                    "do we have any multi-series charts in our data?",
+                    "what columns exist?", "are line charts supported?",
+                    "what kinds of charts can we make?"
+                    (NOT "draw me a chart of X" — that is sql)
   "conversational"→ off-topic, chitchat, greetings — nothing to do with the data
 """
 
@@ -549,6 +593,37 @@ async def understand_query(
     query = user_query.strip()
     cols = available_columns or []
 
+    # Deterministic routing for chart-capability questions ("do we have any
+    # multi-series charts in our data?"). These are schema questions and must
+    # never reach the SQL pipeline — the LLM intent path previously
+    # mis-routed them to "sql", producing answers about unrelated queries.
+    if _is_chart_capability_question(query):
+        return QueryUnderstanding(
+            original_query=query,
+            enriched_query=query,
+            what_i_understood=f"Answering from the dataset schema: {query}",
+            archetype="explorer",
+            routing="metadata",
+        )
+
+    # Hard override, applied BEFORE the intent LLM call: an explicit chart
+    # request ("draw/plot/show ... chart") is always a data query. Skipping
+    # the intent call here saves a full LLM round-trip on the most common
+    # high-value path and removes any chance the LLM misreads meta phrasing
+    # ("considering the above data") as conversational.
+    if _is_chart_request(query):
+        enriched = await _run_enrichment_only(query, dataset_context)
+        return QueryUnderstanding(
+            original_query=query,
+            enriched_query=_post_validate(query, enriched),
+            what_i_understood=_generate_simple_confirmation(query, enriched),
+            failure_mode=None,
+            needs_clarification=False,
+            archetype=_fast_archetype(query),
+            was_enriched=(enriched.lower() != query.lower()),
+            routing="sql",
+        )
+
     archetype = _fast_archetype(query)
     is_vague = _is_vague(query)
     vocab_gap = _has_vocabulary_gap(query, cols)
@@ -623,6 +698,11 @@ async def understand_query(
     routing = intent.get("routing", "")
     if routing not in ("sql", "metadata", "conversational"):
         routing = _fast_routing(query)  # vocabulary fallback
+    # Hard override: an explicit chart request is always a data query, even if
+    # the LLM read the meta phrasing ("considering the above...") as
+    # conversational or metadata.
+    if _is_chart_request(query):
+        routing = "sql"
 
     enriched_query = _post_validate(query, enriched_query)
 

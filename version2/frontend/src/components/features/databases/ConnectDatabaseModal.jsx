@@ -171,7 +171,7 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                 <div className="p-6 lg:p-8 xl:p-10 flex-1 overflow-y-auto no-scrollbar">
                   <div className="mb-12 xl:mb-16 flex items-center gap-4">
                     <div className="w-10 h-10 md:w-12 md:h-12 bg-[#E85002] flex items-center justify-center rounded-sm">
-                      <Cpu className={`${isDark ? 'text-black' : 'text-white'} w-6 h-6 md:w-7 md:h-7`} strokeWidth={2.5} />
+                      <Cpu className={`${isDark ? 'text-black' : 'text-header'} w-6 h-6 md:w-7 md:h-7`} strokeWidth={2.5} />
                     </div>
                     <div>
                       <h2 className={`text-xl md:text-2xl font-black tracking-tighter uppercase leading-tight transition-colors duration-500 ${
@@ -319,7 +319,7 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                               >
                                 <DbTypeIcon db={db} active={form.db_type === db.id} />
                                 <div className="mt-6 xl:mt-8">
-                                  <p className={`text-base xl:text-xl font-black tracking-tighter uppercase leading-tight ${form.db_type === db.id ? 'text-[#E85002]' : isDark ? 'text-white' : 'text-black'}`}>{db.label}</p>
+                                  <p className={`text-base xl:text-xl font-black tracking-tighter uppercase leading-tight ${form.db_type === db.id ? 'text-[#E85002]' : isDark ? 'text-header' : 'text-black'}`}>{db.label}</p>
                                   <p className={`text-[8px] xl:text-[10px] font-black uppercase tracking-widest transition-colors duration-500 ${
                                     isDark ? 'text-[#A7A7A7]' : 'text-[#666666]'
                                   }`}>{db.meta}</p>
@@ -336,7 +336,7 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                               value={form.name}
                               onChange={e => set('name', e.target.value)}
                               className={`w-full h-12 md:h-14 bg-transparent !bg-none appearance-none outline-none focus:ring-0 text-base md:text-lg font-black uppercase tracking-tight px-4 md:px-6 border-none transition-colors duration-500 ${
-                                isDark ? 'text-white placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
+                                isDark ? 'text-header placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
                               }`}
                             />
                           </Field>
@@ -350,12 +350,12 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                                   onChange={e => { set('connection_url', e.target.value); setTestStatus(null); }}
                                   autoComplete="off"
                                   className={`w-full h-12 md:h-14 bg-transparent !bg-none appearance-none outline-none focus:ring-0 text-base md:text-lg font-mono tracking-tight px-4 md:px-6 border-none transition-colors duration-500 ${
-                                    isDark ? 'text-white placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
+                                    isDark ? 'text-header placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
                                   }`}
                                 />
                               </Field>
                               <div className={`flex items-center gap-3 px-4 py-3 border transition-colors duration-500 ${
-                                isDark ? 'bg-[#0A0A0A] border-[#333333] text-[#A7A7A7]' : 'bg-[#F5F5F5] border-[#E5E5E5] text-[#666666]'
+                                isDark ? 'bg-primary border-[#333333] text-[#A7A7A7]' : 'bg-[#F5F5F5] border-[#E5E5E5] text-[#666666]'
                               }`}>
                                 <Database size={14} className="shrink-0" />
                                 <p className="text-[9px] md:text-[10px] font-medium leading-relaxed">
@@ -372,7 +372,7 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                                     value={form.host}
                                     onChange={e => set('host', e.target.value)}
                                     className={`w-full h-12 md:h-14 bg-transparent !bg-none appearance-none outline-none focus:ring-0 text-base md:text-lg font-black px-4 md:px-6 border-none transition-colors duration-500 ${
-                                      isDark ? 'text-white placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
+                                      isDark ? 'text-header placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
                                     }`}
                                   />
                                 </Field>
@@ -387,7 +387,7 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                                     onChange={e => set('port', e.target.value.replace(/\D/g, ''))}
                                     autoComplete="off"
                                     className={`w-full h-12 md:h-14 bg-transparent !bg-none appearance-none outline-none focus:ring-0 text-base md:text-lg font-black px-4 md:px-6 border-none transition-colors duration-500 ${
-                                      isDark ? 'text-white placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
+                                      isDark ? 'text-header placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
                                     }`}
                                   />
                                 </Field>
@@ -399,7 +399,7 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                                   value={form.database}
                                   onChange={e => set('database', e.target.value)}
                                   className={`w-full h-12 md:h-14 bg-transparent !bg-none appearance-none outline-none focus:ring-0 text-base md:text-lg font-black px-4 md:px-6 border-none transition-colors duration-500 ${
-                                    isDark ? 'text-white placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
+                                    isDark ? 'text-header placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
                                   }`}
                                 />
                               </Field>
@@ -411,7 +411,7 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                                     value={form.username}
                                     onChange={e => set('username', e.target.value)}
                                     className={`w-full h-12 md:h-14 bg-transparent !bg-none appearance-none outline-none focus:ring-0 text-base md:text-lg font-black px-4 md:px-6 border-none transition-colors duration-500 ${
-                                      isDark ? 'text-white placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
+                                      isDark ? 'text-header placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
                                     }`}
                                   />
                                 </Field>
@@ -425,7 +425,7 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                                     autoComplete="new-password"
                                     className={`w-full h-12 md:h-14 bg-transparent !bg-none appearance-none outline-none focus:ring-0 text-base md:text-lg font-black px-4 md:px-6 border-none transition-colors duration-500 ${
                                       isDark 
-                                        ? 'text-white placeholder:text-[#333333] [&:-webkit-autofill]:shadow-[0_0_0_1000px_black_inset] [&:-webkit-autofill]:text-white' 
+                                        ? 'text-header placeholder:text-[#333333] [&:-webkit-autofill]:shadow-[0_0_0_1000px_black_inset] [&:-webkit-autofill]:text-header' 
                                         : 'text-black placeholder:text-[#A1A1A1] [&:-webkit-autofill]:shadow-[0_0_0_1000px_white_inset] [&:-webkit-autofill]:text-black'
                                     }`}
                                   />
@@ -506,7 +506,7 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                                       key={t}
                                       onClick={() => setSelectedTable(t)}
                                       className={`flex items-center gap-4 md:gap-6 p-5 md:p-6 xl:p-8 border transition-all duration-300 cursor-pointer text-left ${selectedTable === t
-                                        ? 'bg-[#E85002] text-white dark:text-black border-[#E85002] shadow-lg'
+                                        ? 'bg-[#E85002] text-header dark:text-black border-[#E85002] shadow-lg'
                                         : isDark 
                                           ? 'bg-black text-[#A7A7A7] border-[#333333] hover:border-[#A7A7A7]' 
                                           : 'bg-[#F9F9F9] text-[#666666] border-[#E5E5E5] hover:border-[#A1A1A1]'
@@ -526,7 +526,7 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                                     value={customQuery}
                                     onChange={e => setCustomQuery(e.target.value)}
                                     className={`w-full h-32 md:h-48 bg-transparent border-none outline-none focus:ring-0 text-base md:text-lg font-black p-2 md:p-4 resize-none transition-colors duration-500 ${
-                                      isDark ? 'text-white placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
+                                      isDark ? 'text-header placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
                                     }`}
                                   />
                                 </Field>
@@ -552,7 +552,7 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                                 isDark ? 'text-[#A7A7A7]' : 'text-[#666666]'
                               }`}>
                                 <span>1K ROWS</span>
-                                <span className="text-white bg-[#E85002] px-2 py-0.5">{rowLimit.toLocaleString()} ROWS</span>
+                                <span className="text-header bg-[#E85002] px-2 py-0.5">{rowLimit.toLocaleString()} ROWS</span>
                                 <span>1M ROWS</span>
                               </div>
                             </div>
@@ -564,7 +564,7 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                               value={datasetName}
                               onChange={e => setDatasetName(e.target.value)}
                               className={`w-full h-8 md:h-10 bg-transparent outline-none focus:ring-0 text-base md:text-lg font-black uppercase tracking-tight py-1 md:py-2 border-none transition-colors duration-500 ${
-                                isDark ? 'text-white placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
+                                isDark ? 'text-header placeholder:text-[#333333]' : 'text-black placeholder:text-[#A1A1A1]'
                               }`}
                             />
                           </Field>
@@ -648,7 +648,7 @@ const ConnectDatabaseModal = ({ isOpen, onClose, onProcessingStart, onBack }) =>
                       disabled={(step === 1 && !canConnect) || extracting || testStatus === 'testing'}
                       className={`flex-1 lg:flex-none flex items-center justify-center gap-4 px-8 md:px-10 py-3 md:py-4 text-[10px] md:text-[11px] font-black uppercase tracking-[0.3em] transition-all active:scale-[0.98] border-2 disabled:opacity-90 cursor-pointer ${step === 2
                         ? 'bg-[#00FF94] text-black border-[#00FF94] hover:bg-[#00E685] shadow-[0_0_40px_rgba(0,255,148,0.2)]'
-                        : 'bg-[#FF4D00] text-white dark:text-black border-[#FF4D00] hover:bg-[#FF6A00] shadow-[0_0_40px_rgba(255,77,0,0.2)]'
+                        : 'bg-[#FF4D00] text-header dark:text-black border-[#FF4D00] hover:bg-[#FF6A00] shadow-[0_0_40px_rgba(255,77,0,0.2)]'
                         }`}
                     >
                       {step === 1 ? (
@@ -676,13 +676,13 @@ const ModuleTab = ({ active, icon, label, meta, isDark }) => {
   return (
     <div
       className={`group w-full flex items-center gap-6 p-6 transition-all duration-300 relative ${active
-          ? 'bg-[#E85002] text-white dark:text-[#000000]'
+          ? 'bg-[#E85002] text-header dark:text-[#000000]'
           : isDark 
             ? 'bg-transparent text-[#A7A7A7] border border-[#333333]' 
             : 'bg-transparent text-[#666666] border border-[#E5E5E5]'
         } cursor-default`}
     >
-      <div className={`${active ? 'text-white dark:text-[#000000]' : isDark ? 'text-[#333333]' : 'text-[#A1A1A1]'} transition-colors`}>
+      <div className={`${active ? 'text-header dark:text-[#000000]' : isDark ? 'text-[#333333]' : 'text-[#A1A1A1]'} transition-colors`}>
         {React.cloneElement(icon, { size: 32, strokeWidth: 2 })}
       </div>
 
@@ -690,13 +690,13 @@ const ModuleTab = ({ active, icon, label, meta, isDark }) => {
         <p className="font-black text-sm uppercase tracking-tighter mb-0.5">
           {label}
         </p>
-        <p className={`text-[9px] font-bold uppercase tracking-[0.2em] ${active ? 'text-white/80 dark:text-[#000000]/60' : isDark ? 'text-[#333333]' : 'text-[#A1A1A1]'}`}>
+        <p className={`text-[9px] font-bold uppercase tracking-[0.2em] ${active ? 'text-header/80 dark:text-[#000000]/60' : isDark ? 'text-[#333333]' : 'text-[#A1A1A1]'}`}>
           {meta}
         </p>
       </div>
 
       {active && (
-        <ArrowRight className={`w-6 h-6 ${active ? 'text-white dark:text-black' : ''}`} />
+        <ArrowRight className={`w-6 h-6 ${active ? 'text-header dark:text-black' : ''}`} />
       )}
     </div>
   );
@@ -710,7 +710,7 @@ const StepIndicator = ({ step, current, label, sub, isDark }) => {
   return (
     <div className="flex items-center gap-4 md:gap-8 shrink-0">
       <div className={`w-10 h-10 md:w-14 md:h-14 flex items-center justify-center text-[10px] md:text-[11px] font-black transition-all duration-500 ${active
-        ? 'bg-[#E85002] text-white dark:text-black'
+        ? 'bg-[#E85002] text-header dark:text-black'
         : done
           ? isDark ? 'bg-[#333333] text-[#A7A7A7]' : 'bg-[#E5E5E5] text-[#666666]'
           : isDark ? 'bg-black text-[#333333] border border-[#333333]' : 'bg-white text-[#A1A1A1] border border-[#E5E5E5]'

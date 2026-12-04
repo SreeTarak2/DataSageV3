@@ -30,11 +30,11 @@ const ConnectorsPage = () => {
 
   return (
     <div className={cn(
-      "h-full flex flex-col overflow-hidden relative selection:bg-orange-500/20 selection:text-white transition-colors duration-300",
-      isDark ? "bg-[#0D0D0F]" : "bg-gray-50"
+      "h-full flex flex-col overflow-hidden relative selection:bg-accent-primary-light selection:text-header transition-colors duration-300",
+      "bg-primary"
     )}>
       {/* Background Ambient Glows */}
-      <div className="absolute top-0 left-1/3 w-[500px] h-[500px] bg-orange-500/[0.02] rounded-full blur-[140px] pointer-events-none animate-pulse-soft" />
+      <div className="absolute top-0 left-1/3 w-[500px] h-[500px] bg-accent-primary/[0.02] rounded-full blur-[140px] pointer-events-none animate-pulse-soft" />
 
       <main className="flex-1 overflow-y-auto px-8 py-16 md:px-16 lg:px-24">
         <div className="mx-auto max-w-[1100px] space-y-16">
@@ -49,13 +49,13 @@ const ConnectorsPage = () => {
             </div>
             <h1 className={cn(
               "text-4xl font-semibold tracking-tight transition-colors duration-300",
-              isDark ? "text-white" : "text-gray-900"
+              "text-header"
             )}>
               Connectors & MCPs
             </h1>
             <p className={cn(
               "text-sm max-w-xl leading-relaxed transition-colors duration-300",
-              isDark ? "text-gray-400" : "text-gray-600"
+              "text-secondary"
             )}>
               Connect your data sources — databases, SaaS APIs, and warehouses. Your schemas are automatically indexed into the intelligence catalog.
             </p>
@@ -68,11 +68,11 @@ const ConnectorsPage = () => {
             {/* Need another connection? */}
             <div className={cn(
               "mt-12 pt-12 border-t text-center transition-colors duration-300",
-              isDark ? "border-white/[0.04]" : "border-gray-200"
+              "border-border"
             )}>
               <p className={cn(
                 "text-sm transition-colors duration-300",
-                isDark ? "text-gray-500" : "text-gray-400"
+                "text-muted"
               )}>
                 Need another connection? <button className="text-orange-500 hover:text-orange-400 hover:underline font-semibold transition-colors cursor-pointer">Let us know</button>
               </p>

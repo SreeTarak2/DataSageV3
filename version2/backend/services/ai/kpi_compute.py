@@ -32,16 +32,16 @@ def _compute_kpi_value(df: pl.DataFrame, profile: ColumnProfile) -> Any:
             return 0
         agg = profile.aggregation
         if agg == "sum":
-            return round(float(col.sum()), 2)
+            return float(col.sum())
         if agg == "mean":
-            return round(float(col.mean()), 2)
+            return float(col.mean())
         if agg == "median":
-            return round(float(col.median()), 2)
+            return float(col.median())
         if agg == "max":
-            return round(float(col.max()), 2)
+            return float(col.max())
         if agg == "min":
-            return round(float(col.min()), 2)
-        return round(float(col.sum()), 2)
+            return float(col.min())
+        return float(col.sum())
     except Exception:
         return profile.primary_value or 0
 

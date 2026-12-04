@@ -49,7 +49,9 @@ class DashboardCacheService:
     """
 
     def __init__(self):
-        self._cache_version = "1.0"
+        # Bump when KPI/chart selection logic changes so stale payloads from
+        # the previous rules are regenerated instead of served forever.
+        self._cache_version = "1.1"
 
     def _get_db(self):
         """Get database instance (synchronous - Motor handles async internally)."""

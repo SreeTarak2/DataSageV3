@@ -55,7 +55,7 @@ const DrillDownBreadcrumbs = ({ stack, onNavigate, colors }) => {
                     transition-all duration-200
                     ${isLast
                       ? 'font-semibold cursor-default'
-                      : 'hover:bg-white/5 cursor-pointer opacity-70 hover:opacity-100'
+                      : 'hover:bg-[var(--bg-active)] cursor-pointer opacity-70 hover:opacity-100'
                     }
                   `}
                   style={{

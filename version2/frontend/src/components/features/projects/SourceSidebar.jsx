@@ -1,416 +1,399 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useMemo } from "react";
 import {
-  Database, Plug, RefreshCw, CheckCircle2, AlertCircle, Loader2,
-  FileSpreadsheet, FileText, Slack, X, Plus, BookOpen, UploadCloud
+  Database, RefreshCw, CheckCircle2, AlertCircle, Loader2,
+  FileSpreadsheet, FileText, Plus, BookOpen, ShieldCheck,
+  Check, X, Layers
 } from "lucide-react";
 import { cn } from "../../../lib/utils";
+import useDatasetStore from "../../../store/datasetStore";
+import { datasetAPI } from "../../../services/api";
 import { toast } from "react-hot-toast";
-import UploadToProjectModal from "./UploadToProjectModal";
 
 /* ═══════════════════════════════════════════════════════════════
-   SourceSidebar — the context binder's visible face.
-   Shows each bound source with its freshness (sync status,
-   last_sync, watermark) — the ETL health as a product feature.
-   "One failing source degrades, never blocks the project."
+   SourceSidebar (ProjectDataRulesPanel)
+   Clean SaaS Data, Quality & Business Rules management view for a
+   project workspace. Displays real dataset names, row/column counts,
+   inline data-cleaning review, and plain-English business rules.
    ═══════════════════════════════════════════════════════════════ */
 
 const SOURCE_ICONS = {
   database: Database,
-  dlt: Slack,
+  dlt: Layers,
   google_sheets: FileSpreadsheet,
   file: FileText,
   document: BookOpen,
 };
 
 const SOURCE_LABELS = {
-  database: "Database",
-  dlt: "SaaS / API",
-  google_sheets: "Google Sheets",
-  file: "File",
-  document: "Document / Rule",
+  database: "Database Table",
+  dlt: "Connected App",
+  google_sheets: "Google Sheet",
+  file: "Uploaded File",
+  document: "Business Rule",
 };
 
-function SyncBadge({ sync }) {
-  const status = sync?.status || "idle";
-  if (status === "syncing") {
-    return (
-      <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-400">
-        <Loader2 size={11} className="animate-spin" /> Syncing
-      </span>
-    );
+function describeCleaningAction(action) {
+  const type = (action.action_type || "rename").toLowerCase();
+  const cols = Array.isArray(action.target_columns)
+    ? action.target_columns.join(", ")
+    : action.target_columns || "";
+  if (type === "rename") {
+    const from = action.original_name || cols || "column";
+    const to = action.new_name || action.target_name || "";
+    return to ? `Rename "${from}" → "${to}"` : `Normalize column "${from}"`;
   }
-  if (status === "error") {
-    return (
-      <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-rose-400">
-        <AlertCircle size={11} /> Sync failed
-      </span>
-    );
-  }
-  if (status === "ok") {
-    return (
-      <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
-        <CheckCircle2 size={11} /> Synced
-      </span>
-    );
-  }
-  return (
-    <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
-      <span className="w-1.5 h-1.5 rounded-full bg-gray-500" /> Not synced
-    </span>
-  );
+  if (type === "type_coercion") return `Convert ${cols || "column"} to proper date/numeric format`;
+  if (type === "merge_values") return `Standardize inconsistent category labels in ${cols || "column"}`;
+  if (type === "unpivot_columns") return `Reshape wide columns (${cols}) into clean rows`;
+  if (type === "drop_row" || type === "drop") return `Remove summary/duplicate rows`;
+  if (type === "remove") return `Drop empty or redundant column (${cols})`;
+  return action.reasoning || `${type}${cols ? ` (${cols})` : ""}`;
 }
 
-function SourceRow({ source, onSync, syncingId }) {
-  const Icon = SOURCE_ICONS[source.ref?.connection_type] || Database;
-  const isSyncing = syncingId === source.id;
-  const lastSync = source.sync?.last_sync_at
-    ? new Date(source.sync.last_sync_at).toLocaleDateString()
-    : null;
-
-  return (
-    <div className="px-3 py-2.5 rounded-lg border border-border/60 bg-[var(--bg-primary)]/40 hover:border-border/80 transition-colors">
-      <div className="flex items-center gap-2.5">
-        <div className="w-7 h-7 rounded-lg bg-elevated/60 flex items-center justify-center shrink-0">
-          <Icon size={13} className="text-muted" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="text-[12.5px] font-medium text-primary truncate">
-            {source.ref?.conn_id
-              ? source.ref.conn_id.slice(0, 8)
-              : source.ref?.dataset_id
-                ? source.ref.dataset_id.slice(0, 8)
-                : SOURCE_LABELS[source.ref?.connection_type] || "Source"}
-          </p>
-          <p className="text-[10px] text-muted capitalize">
-            {SOURCE_LABELS[source.ref?.connection_type] || source.ref?.connection_type}
-            {source.ref?.table ? ` · ${source.ref.table}` : ""}
-            {source.ref?.source_type ? ` · ${source.ref.source_type}` : ""}
-          </p>
-        </div>
-        {source.kind === "context" ? (
-          <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 shrink-0">
-            Context
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onSync(source)}
-            disabled={isSyncing}
-            className="p-1.5 rounded-lg text-muted hover:text-accent-primary hover:bg-accent-primary/10 transition-all disabled:opacity-40 shrink-0"
-            title="Sync now"
-          >
-            {isSyncing ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-          </button>
-        )}
-      </div>
-      <div className="mt-2 flex items-center justify-between">
-        <SyncBadge sync={source.sync} />
-        {lastSync && (
-          <span className="text-[10px] text-muted tabular-nums">{lastSync}</span>
-        )}
-      </div>
-      {source.sync?.watermark && (
-        <p className="mt-1 text-[10px] font-mono text-muted truncate" title={source.sync.watermark}>
-          watermark: {source.sync.watermark}
-        </p>
-      )}
-      {source.sync?.error && (
-        <p className="mt-1 text-[10px] text-rose-400/80 line-clamp-2" title={source.sync.error}>
-          {source.sync.error}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function BindSourceModal({ onClose, onBind }) {
-  const [kind, setKind] = useState("data");
-  const [connectionType, setConnectionType] = useState("database");
-  const [connId, setConnId] = useState("");
-  const [table, setTable] = useState("");
-  const [sourceType, setSourceType] = useState("");
-  const [datasetId, setDatasetId] = useState("");
-  const [ruleText, setRuleText] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
-  const handleSubmit = async () => {
-    setSubmitting(true);
-    let ref;
-    if (connectionType === "document") {
-      ref = { connection_type: "document", document_text: ruleText };
-    } else if (connectionType === "file" || connectionType === "google_sheets") {
-      ref = { connection_type: connectionType, dataset_id: datasetId };
-    } else {
-      ref = { connection_type: connectionType, conn_id: connId, table: table || null, source_type: sourceType || null };
-    }
-    const res = await onBind({ kind, ref });
-    setSubmitting(false);
-    if (res.success) onClose();
-  };
-
-  const types = ["database", "dlt", "google_sheets", "file", "document"];
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
-      <div
-        className="w-full max-w-md rounded-2xl border border-border bg-[var(--bg-surface)] shadow-2xl p-6"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="text-base font-semibold text-header">Bind a source</h3>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-muted hover:text-primary hover:bg-elevated/60 transition-colors">
-            <X size={16} />
-          </button>
-        </div>
-
-        {/* Kind toggle */}
-        <div className="flex gap-1.5 mb-4 p-1 rounded-lg bg-elevated/50 border border-border/50">
-          {["data", "context"].map((k) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setKind(k)}
-              className={cn(
-                "flex-1 px-3 py-1.5 rounded-md text-xs font-semibold uppercase tracking-wider transition-all",
-                kind === k ? "bg-accent-primary/90 text-white" : "text-muted hover:text-secondary"
-              )}
-            >
-              {k === "data" ? "Data source" : "Context"}
-            </button>
-          ))}
-        </div>
-
-        <div className="space-y-3.5">
-          <div>
-            <label className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5 block">
-              Connection type
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {types.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setConnectionType(t)}
-                  className={cn(
-                    "px-2.5 py-1 rounded-md text-[11px] font-medium border transition-all capitalize",
-                    connectionType === t
-                      ? "bg-accent-primary/10 text-accent-primary border-accent-primary/30"
-                      : "text-muted border-border/60 hover:text-secondary"
-                  )}
-                >
-                  {SOURCE_LABELS[t] || t}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {connectionType === "document" ? (
-            <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5 block">
-                Business rule / context text
-              </label>
-              <textarea
-                value={ruleText}
-                onChange={(e) => setRuleText(e.target.value)}
-                rows={3}
-                placeholder='e.g. "Churn = cancelled + failed renewal, not free trials"'
-                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-primary)] border border-border text-sm text-primary placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent-primary/40 resize-y"
-              />
-            </div>
-          ) : connectionType === "file" || connectionType === "google_sheets" ? (
-            <div>
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5 block">
-                Dataset ID (existing upload in this workspace)
-              </label>
-              <input
-                value={datasetId}
-                onChange={(e) => setDatasetId(e.target.value)}
-                placeholder="dataset_id"
-                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-primary)] border border-border text-sm text-primary placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent-primary/40"
-              />
-            </div>
-          ) : (
-            <>
-              <div>
-                <label className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5 block">
-                  Connection ID (from Data Connectors)
-                </label>
-                <input
-                  value={connId}
-                  onChange={(e) => setConnId(e.target.value)}
-                  placeholder="conn_id"
-                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-primary)] border border-border text-sm text-primary placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent-primary/40"
-                />
-              </div>
-              {connectionType === "dlt" && (
-                <div>
-                  <label className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5 block">
-                    Source type (slack, salesforce, …)
-                  </label>
-                  <input
-                    value={sourceType}
-                    onChange={(e) => setSourceType(e.target.value)}
-                    placeholder="slack"
-                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-primary)] border border-border text-sm text-primary placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent-primary/40"
-                  />
-                </div>
-              )}
-              {connectionType === "database" && (
-                <div>
-                  <label className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-1.5 block">
-                    Table (optional)
-                  </label>
-                  <input
-                    value={table}
-                    onChange={(e) => setTable(e.target.value)}
-                    placeholder="users"
-                    className="w-full px-3 py-2 rounded-lg bg-[var(--bg-primary)] border border-border text-sm text-primary placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent-primary/40"
-                  />
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        <div className="mt-6 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg text-xs font-medium text-muted hover:bg-elevated/60 transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={submitting}
-            className="px-5 py-2 rounded-lg text-xs font-semibold bg-accent-primary/90 hover:bg-accent-primary text-white transition-colors flex items-center gap-1.5 disabled:opacity-40"
-          >
-            {submitting ? <Loader2 size={13} className="animate-spin" /> : <Plug size={13} />}
-            Bind source
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function SourceSidebar({ sources, onBind, onSync, syncingId, onUpload }) {
-  const [showBind, setShowBind] = useState(false);
-  const [showUpload, setShowUpload] = useState(false);
+function SourceSidebar({
+  sources = [],
+  activeDatasetId,
+  onSelectDataset,
+  onOpenAddData,
+  onSync,
+  syncingId,
+  onAddRule,
+}) {
+  const { datasets, fetchDatasets } = useDatasetStore();
   const [ruleDraft, setRuleDraft] = useState("");
   const [addingRule, setAddingRule] = useState(false);
+  const [cleaningBusy, setCleaningBusy] = useState(false);
 
-  const dataSources = sources.filter((s) => s.kind === "data");
-  const contextSources = sources.filter((s) => s.kind === "context");
+  const dataSources = useMemo(() => sources.filter((s) => s.kind === "data"), [sources]);
+  const contextSources = useMemo(() => sources.filter((s) => s.kind === "context"), [sources]);
 
-  const handleRuleSubmit = async () => {
-    if (!ruleDraft.trim()) return;
-    setAddingRule(true);
-    // Context rules are bound as document sources by the store
-    const res = await onBind({
-      kind: "context",
-      ref: { connection_type: "document", document_text: ruleDraft.trim() },
+  const datasetMap = useMemo(() => {
+    const map = new Map();
+    (datasets || []).forEach((d) => {
+      const id = d.id || d._id || d.dataset_id;
+      if (id) map.set(String(id), d);
     });
+    return map;
+  }, [datasets]);
+
+  const activeDataset = activeDatasetId ? datasetMap.get(String(activeDatasetId)) : null;
+
+  const cleaningManifest = useMemo(() => {
+    const raw = activeDataset?.cleaning_manifest || activeDataset?.metadata?.cleaning_manifest || [];
+    return Array.isArray(raw) ? raw : [];
+  }, [activeDataset]);
+
+  const pendingCleaningCount = useMemo(
+    () => cleaningManifest.filter((a) => a.approved === null || a.approved === undefined).length,
+    [cleaningManifest]
+  );
+
+  const handleRuleSubmit = async (e) => {
+    e?.preventDefault?.();
+    if (!ruleDraft.trim() || addingRule || !onAddRule) return;
+    setAddingRule(true);
+    const res = await onAddRule(ruleDraft.trim());
     setAddingRule(false);
-    if (res.success) {
+    if (res?.success) {
       setRuleDraft("");
-      toast.success("Rule added — will inform future answers");
+    }
+  };
+
+  const handleCleaningSingle = async (idx, approved) => {
+    if (!activeDatasetId || cleaningBusy) return;
+    setCleaningBusy(true);
+    try {
+      await datasetAPI.approveCleaningAction(activeDatasetId, idx, approved);
+      await fetchDatasets(true);
+      toast.success(approved ? "Fix applied to dataset" : "Suggestion dismissed");
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "Could not update cleaning action");
+    } finally {
+      setCleaningBusy(false);
+    }
+  };
+
+  const handleCleaningBulk = async (approved) => {
+    if (!activeDatasetId || cleaningBusy) return;
+    setCleaningBusy(true);
+    try {
+      await datasetAPI.applyAllCleaning(activeDatasetId, approved);
+      await fetchDatasets(true);
+      toast.success(approved ? "All recommended fixes applied" : "Pending suggestions skipped");
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "Could not apply cleaning actions");
+    } finally {
+      setCleaningBusy(false);
     }
   };
 
   return (
-    <aside className="w-72 shrink-0 border-r border-border bg-[var(--bg-surface)]/60 flex flex-col overflow-hidden">
-      <div className="px-4 pt-4 pb-2 flex items-center justify-between">
-        <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted">
-          Sources
-        </h3>
-        <div className="flex items-center gap-1">
-          {onUpload && (
+    <div className="max-w-5xl mx-auto px-4 py-6 sm:px-6 lg:px-8 space-y-8">
+      {/* ── 1. Project Data Sources ── */}
+      <section className="rounded-2xl border border-border bg-surface p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-semibold text-header">Project Datasets</h3>
+            <p className="text-xs text-secondary mt-0.5">
+              Files and connected tables attached to this project workspace.
+            </p>
+          </div>
+          {onOpenAddData && (
             <button
               type="button"
-              onClick={() => setShowUpload(true)}
-              title="Upload a file into this project"
-              className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-accent-primary hover:bg-accent-primary/10 transition-colors"
+              onClick={onOpenAddData}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-header transition-colors self-start sm:self-auto"
             >
-              <UploadCloud size={12} /> Upload
+              <Plus size={14} /> Add Data
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setShowBind(true)}
-            className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-accent-primary hover:bg-accent-primary/10 transition-colors"
-          >
-            <Plus size={12} /> Bind
-          </button>
         </div>
-      </div>
 
-      <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-4">
-        {/* Data sources */}
-        <div className="space-y-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted/70">Data</p>
-          {dataSources.length === 0 ? (
-            <p className="text-[11px] text-muted px-1">
-              No data sources yet. Upload a file or bind a connection to analyze it here.
+        {dataSources.length === 0 ? (
+          <div className="py-10 text-center rounded-xl border border-dashed border-border bg-primary">
+            <p className="text-sm font-medium text-header">No datasets attached yet</p>
+            <p className="text-xs text-muted mt-1">
+              Upload a CSV/Excel file or pick an existing dataset to get started.
             </p>
-          ) : (
-            dataSources.map((s) => (
-              <SourceRow key={s.id} source={s} onSync={onSync} syncingId={syncingId} />
-            ))
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {dataSources.map((source) => {
+              const dsId = source.ref?.dataset_id || source.sync?.dataset_id;
+              const ds = dsId ? datasetMap.get(String(dsId)) : null;
+              const Icon = SOURCE_ICONS[source.ref?.connection_type] || FileText;
+              const isSelected = dsId && String(dsId) === String(activeDatasetId);
+              const isSyncing = syncingId === source.id;
+              const canSync =
+                source.ref?.connection_type === "database" ||
+                source.ref?.connection_type === "dlt" ||
+                source.ref?.connection_type === "google_sheets";
 
-        {/* Context sources */}
-        <div className="space-y-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted/70">Context</p>
-          {contextSources.length > 0 && (
-            <div className="space-y-2">
-              {contextSources.map((s) => (
-                <SourceRow key={s.id} source={s} onSync={() => {}} syncingId={null} />
-              ))}
+              const displayName =
+                ds?.name ||
+                ds?.original_filename ||
+                source.ref?.table ||
+                source.ref?.source_type ||
+                SOURCE_LABELS[source.ref?.connection_type] ||
+                "Dataset";
+
+              return (
+                <div
+                  key={source.id}
+                  onClick={() => dsId && onSelectDataset?.(dsId)}
+                  className={cn(
+                    "p-4 rounded-xl border transition-all flex items-start justify-between gap-3 cursor-pointer",
+                    isSelected
+                      ? "border-orange-500 bg-orange-500/5"
+                      : "border-border bg-primary hover:border-orange-500/40"
+                  )}
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div
+                      className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
+                      style={{ backgroundColor: "var(--accent-primary-light)", color: "var(--accent-primary)" }}
+                    >
+                      <Icon size={16} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-sm font-semibold text-header truncate">{displayName}</p>
+                        {isSelected && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-500">
+                            Active
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-secondary mt-0.5 tabular-nums">
+                        {ds
+                          ? `${(ds.row_count ?? 0).toLocaleString()} rows · ${ds.column_count || "—"} columns`
+                          : SOURCE_LABELS[source.ref?.connection_type] || "Source"}
+                      </p>
+                      {source.sync?.error && (
+                        <p className="text-[11px] text-rose-500 mt-1 flex items-center gap-1">
+                          <AlertCircle size={11} /> {source.sync.error}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {canSync && onSync && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSync(source);
+                      }}
+                      disabled={isSyncing}
+                      className="p-2 rounded-lg text-secondary hover:text-header hover:bg-elevated border border-border transition-colors shrink-0 disabled:opacity-40"
+                      title="Refresh data from source"
+                    >
+                      {isSyncing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* ── 2. Data Quality & Cleaning Review ── */}
+      {activeDataset && (
+        <section className="rounded-2xl border border-border bg-surface p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-emerald-500/10 text-emerald-500 shrink-0">
+                <ShieldCheck size={18} />
+              </div>
+              <div>
+                <h3 className="text-base font-semibold text-header">
+                  Data Quality &amp; Preparation
+                </h3>
+                <p className="text-xs text-secondary mt-0.5">
+                  {cleaningManifest.length === 0
+                    ? `"${activeDataset.name || "Dataset"}" passed automated checks with no structural issues.`
+                    : pendingCleaningCount > 0
+                      ? `${pendingCleaningCount} recommended data fix${pendingCleaningCount > 1 ? "es" : ""} awaiting your approval.`
+                      : `All ${cleaningManifest.length} preparation step${cleaningManifest.length > 1 ? "s" : ""} reviewed.`}
+                </p>
+              </div>
+            </div>
+
+            {pendingCleaningCount > 0 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={cleaningBusy}
+                  onClick={() => handleCleaningBulk(false)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-secondary hover:text-header border border-border hover:bg-elevated transition-colors disabled:opacity-50"
+                >
+                  Skip All
+                </button>
+                <button
+                  type="button"
+                  disabled={cleaningBusy}
+                  onClick={() => handleCleaningBulk(true)}
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-header transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {cleaningBusy ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                  Accept All Fixes
+                </button>
+              </div>
+            )}
+          </div>
+
+          {cleaningManifest.length > 0 && (
+            <div className="space-y-2 pt-1">
+              {cleaningManifest.map((action, idx) => {
+                const isPending = action.approved === null || action.approved === undefined;
+                const isApproved = action.approved === true;
+                return (
+                  <div
+                    key={idx}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border border-border bg-primary"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="text-xs font-semibold text-header">
+                        {describeCleaningAction(action)}
+                      </p>
+                      {action.reasoning && (
+                        <p className="text-[11px] text-secondary leading-relaxed">
+                          {action.reasoning}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isPending ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={cleaningBusy}
+                            onClick={() => handleCleaningSingle(idx, false)}
+                            className="p-1.5 rounded-lg text-muted hover:text-rose-500 hover:bg-rose-500/10 border border-border transition-colors"
+                            title="Dismiss suggestion"
+                          >
+                            <X size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cleaningBusy}
+                            onClick={() => handleCleaningSingle(idx, true)}
+                            className="px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 transition-colors flex items-center gap-1"
+                          >
+                            <Check size={12} /> Apply
+                          </button>
+                        </>
+                      ) : (
+                        <span
+                          className={cn(
+                            "px-2.5 py-1 rounded-md text-[11px] font-semibold",
+                            isApproved
+                              ? "bg-emerald-500/10 text-emerald-500"
+                              : "bg-secondary text-muted"
+                          )}
+                        >
+                          {isApproved ? "Applied" : "Skipped"}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
+        </section>
+      )}
 
-          {/* Quick rule adder */}
-          <div className="rounded-lg border border-dashed border-border/70 p-2.5 space-y-2">
-            <p className="text-[10px] text-muted leading-relaxed">
-              Add a business rule the AI must honor:
-            </p>
-            <textarea
-              value={ruleDraft}
-              onChange={(e) => setRuleDraft(e.target.value)}
-              rows={2}
-              placeholder='"Churn = cancelled + failed renewal"'
-              className="w-full px-2.5 py-1.5 rounded-md bg-[var(--bg-primary)] border border-border/60 text-[11.5px] text-primary placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-accent-primary/40 resize-none"
-            />
-            <button
-              type="button"
-              onClick={handleRuleSubmit}
-              disabled={!ruleDraft.trim() || addingRule}
-              className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/20 hover:bg-amber-500/25 transition-colors disabled:opacity-40"
-            >
-              {addingRule ? <Loader2 size={12} className="animate-spin" /> : <BookOpen size={12} />}
-              Add rule
-            </button>
+      {/* ── 3. Business Rules & Domain Definitions ── */}
+      <section className="rounded-2xl border border-border bg-surface p-6 space-y-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <BookOpen size={16} className="text-accent-primary" />
+            <h3 className="text-base font-semibold text-header">Business Rules &amp; Definitions</h3>
           </div>
+          <p className="text-xs text-secondary mt-1">
+            Define company-specific formulas or terminology once (for example,{" "}
+            <span className="font-mono text-header">"Churn = cancelled + failed renewal"</span>). Signal's AI honors these rules in every chart and answer.
+          </p>
         </div>
-      </div>
 
-      {showBind && (
-        <BindSourceModal
-          onClose={() => setShowBind(false)}
-          onBind={onBind}
-        />
-      )}
+        <form onSubmit={handleRuleSubmit} className="flex flex-col sm:flex-row gap-2.5">
+          <input
+            type="text"
+            value={ruleDraft}
+            onChange={(e) => setRuleDraft(e.target.value)}
+            placeholder='e.g. "Net Revenue excludes refunded and test orders"'
+            className="flex-1 px-3.5 py-2.5 rounded-xl bg-primary border border-border text-xs text-header placeholder:text-muted focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!ruleDraft.trim() || addingRule}
+            className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-header transition-colors flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
+          >
+            {addingRule ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
+            Save Rule
+          </button>
+        </form>
 
-      {showUpload && onUpload && (
-        <UploadToProjectModal
-          onClose={() => setShowUpload(false)}
-          onUpload={onUpload}
-        />
-      )}
-    </aside>
+        {contextSources.length > 0 && (
+          <div className="space-y-2 pt-2">
+            {contextSources.map((rule) => (
+              <div
+                key={rule.id}
+                className="flex items-start gap-2.5 p-3 rounded-xl border border-border bg-primary"
+              >
+                <CheckCircle2 size={14} className="text-emerald-500 shrink-0 mt-0.5" />
+                <p className="text-xs text-header leading-relaxed">
+                  {rule.ref?.document_text || "Saved business rule"}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
   );
 }
 

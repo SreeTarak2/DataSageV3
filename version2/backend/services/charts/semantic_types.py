@@ -368,8 +368,9 @@ def format_spec_for(st: SemanticType) -> Dict[str, Any]:
     if st == SemanticType.TEMPERATURE:
         return {"ticksuffix": "°", "tickformat": ",.0f", "tickmode": "auto"}
     if st == SemanticType.DURATION:
-        # ms durations — human-readable compact ticks
-        return {"tickformat": "~s", "ticksuffix": "s", "tickmode": "auto"}
+        # Durations are expressed in mixed units (ms, seconds, hours, days);
+        # a blanket "s" suffix mislabels hour/day columns as seconds.
+        return {"tickformat": ",.1f", "tickmode": "auto"}
     if st in (SemanticType.DATE, SemanticType.DATETIME):
         return {"tickformat": "%b %Y", "tickmode": "auto", "type": "date"}
     if st == SemanticType.YEAR_MONTH:

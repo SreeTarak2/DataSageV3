@@ -160,7 +160,7 @@ function PlaygroundPage() {
                 transition={{ delay: 0.1 }}
                 className="flex flex-col items-center gap-6 pointer-events-auto max-w-lg text-center px-6"
               >
-                <div className="w-16 h-16 rounded-2xl flex items-center justify-center bg-accent-primary/10">
+                <div className="w-16 h-16 rounded-2xl flex items-center justify-center bg-[var(--accent-primary-light)]">
                   <Layers className="w-7 h-7 text-accent-primary" />
                 </div>
 
@@ -191,7 +191,7 @@ function PlaygroundPage() {
                   ))}
                 </div>
 
-                <p className="text-[11px]" style={{ color: 'rgba(255,255,255,0.2)' }}>
+                <p className="text-[11px] text-muted">
                   Tip: Link a dataset from the toolbar above or click AI Assistant to start chatting
                 </p>
               </motion.div>

@@ -107,7 +107,12 @@ def _classify_role(
     is_datetime = any(t in dtype_str for t in ("Date", "Datetime", "Duration"))
     norm = name.lower().replace("_", " ").replace("-", " ")
 
-    if is_datetime or _TIME_RE.search(norm):
+    # Time role is reserved for real temporal columns. A numeric column named
+    # "work_hours_per_week" or "response_time_ms" is a measure, not a date —
+    # classifying it as TIME silently drops it from the KPI gate.
+    if is_datetime:
+        return ColumnRole.TIME
+    if not is_numeric and _TIME_RE.search(norm):
         return ColumnRole.TIME
 
     if _ID_RE.search(norm):

@@ -35,6 +35,10 @@ dependencies = [
     "langgraph",
     "chromadb",
     "faiss-cpu",
+    "pyarrow",  # zero-copy Polars<->DuckDB registration
+    "neo4j",  # Optional: knowledge-graph RAG driver
+    "opentelemetry-sdk",  # Optional: tracing
+    "opentelemetry-exporter-otlp-proto-http",
     "tiktoken",
     "rank-bm25",
     # ── Rate limiting ──
@@ -52,6 +56,7 @@ dependencies = [
     "requests",
     "falkordb>=1.6.1",
     "asyncpg>=0.31.0",
+    "rapidfuzz>=3.14.6",
 ]
 
 [[tool.uv.index]]

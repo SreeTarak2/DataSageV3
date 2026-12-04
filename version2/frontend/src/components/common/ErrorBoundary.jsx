@@ -54,15 +54,15 @@ class ErrorBoundary extends Component {
             }
 
             return (
-                <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6">
-                    <div className="max-w-md w-full bg-slate-900/80 backdrop-blur-xl rounded-2xl border border-slate-800 p-8 text-center shadow-2xl">
+                <div className="min-h-screen bg-primary flex items-center justify-center p-6">
+                    <div className="max-w-md w-full bg-surface/80 backdrop-blur-xl rounded-2xl border border-border p-8 text-center shadow-2xl">
                         {/* Error Icon */}
                         <div className="w-16 h-16 bg-red-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
                             <AlertTriangle className="w-8 h-8 text-red-400" />
                         </div>
 
                         {/* Error Message */}
-                        <h2 className="text-xl font-bold text-white mb-2">
+                        <h2 className="text-xl font-bold text-header mb-2">
                             Something went wrong
                         </h2>
                         <p className="text-slate-400 mb-6">
@@ -71,7 +71,7 @@ class ErrorBoundary extends Component {
 
                         {/* Error Details (Dev only) */}
                         {import.meta.env.DEV && this.state.error && (
-                            <div className="mb-6 p-3 bg-slate-800/50 rounded-lg text-left overflow-auto max-h-32">
+                            <div className="mb-6 p-3 bg-elevated/50 rounded-lg text-left overflow-auto max-h-32">
                                 <p className="text-xs text-red-400 font-mono">
                                     {this.state.error.toString()}
                                 </p>
@@ -82,7 +82,7 @@ class ErrorBoundary extends Component {
                         <div className="flex flex-col gap-3">
                             <button
                                 onClick={this.handleRetry}
-                                className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-medium transition-colors flex items-center justify-center gap-2"
+                                className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-500 text-header rounded-xl font-medium transition-colors flex items-center justify-center gap-2"
                             >
                                 <RefreshCw className="w-4 h-4" />
                                 Try Again
@@ -90,7 +90,7 @@ class ErrorBoundary extends Component {
 
                             <button
                                 onClick={this.handleGoHome}
-                                className="w-full py-3 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-medium transition-colors flex items-center justify-center gap-2"
+                                className="w-full py-3 px-4 bg-elevated hover:bg-active text-primary rounded-xl font-medium transition-colors flex items-center justify-center gap-2"
                             >
                                 <Home className="w-4 h-4" />
                                 Go to Home

@@ -194,7 +194,9 @@ class CrossSeriesPattern(BaseModel):
     series_involved: List[str] = Field(..., description="Series that exhibit this pattern")
     description: str = Field(..., description="Human-friendly description")
     confidence: float = Field(default=0.8, ge=0.0, le=1.0, description="Confidence 0-1")
-    metrics: Dict[str, float] = Field(default_factory=dict, description="Supporting metrics (correlation, ratio, etc)")
+    # Detectors may emit qualitative labels ("positive", "strong") alongside
+    # numbers — keep Any so validation never kills chart generation.
+    metrics: Dict[str, Any] = Field(default_factory=dict, description="Supporting metrics (correlation, ratio, etc)")
 
     class Config(_Config):
         pass
@@ -231,10 +233,12 @@ class MultiSeriesViewSpec(BaseModel):
         ...,
         description="Visual encoding: {'x_axis': {'column': 'date', 'type': 'category'}, ...}"
     )
-    y_roles: List[str] = Field(
+    # Strategy router emits {"column": ..., "role": "series"} dicts; older
+    # callers pass plain column-name strings — accept both.
+    y_roles: List[Any] = Field(
         ...,
         min_items=1,
-        description="Primary metric(s) for y-axis"
+        description="Primary metric(s) for y-axis (column name or {column, role} dict)"
     )
     secondary_metric: Optional[str] = Field(
         default=None,
@@ -269,6 +273,12 @@ class MultiSeriesViewSpec(BaseModel):
         ge=0.0,
         le=1.0,
         description="Estimated readability (0=confusing, 1=crystal clear)"
+    )
+    quality_score: float = Field(
+        default=0.8,
+        ge=0.0,
+        le=1.0,
+        description="Overall generation quality (0-1), set by the service after render"
     )
 
     # Patterns (populated by pattern detector)

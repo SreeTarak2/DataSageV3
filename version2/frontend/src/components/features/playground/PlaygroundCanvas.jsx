@@ -1,18 +1,20 @@
 import React, { useRef, useCallback, useEffect, useState } from 'react';
 import { Stage, Layer, Shape } from 'react-konva';
 import useCanvasStore from '../../../store/canvasStore';
+import { useTheme } from '../../../store/themeStore';
 import CanvasCard from './CanvasCard';
 
 /* ─── Dot grid spacing (world-space) ─── */
 const GRID_SPACING = 36;
 const DOT_RADIUS = 1.5;
-const DOT_COLOR = 'rgba(255, 255, 255, 0.08)';
 const MIN_ZOOM = 0.15;
 const MAX_ZOOM = 4;
 
 function PlaygroundCanvas({ containerRef }) {
   const stageRef = useRef(null);
   const [dimensions, setDimensions] = useState({ width: 800, height: 600 });
+  const { resolvedTheme } = useTheme();
+  const dotColor = resolvedTheme === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.14)';
 
   const cards = useCanvasStore((s) => s.cards);
   const zoom = useCanvasStore((s) => s.zoom);
@@ -121,7 +123,7 @@ function PlaygroundCanvas({ containerRef }) {
       const gridStartY = Math.floor(startY / GRID_SPACING) * GRID_SPACING;
 
       context.beginPath();
-      context.fillStyle = DOT_COLOR;
+      context.fillStyle = dotColor;
 
       for (let wx = gridStartX; wx <= endX; wx += GRID_SPACING) {
         for (let wy = gridStartY; wy <= endY; wy += GRID_SPACING) {
@@ -133,8 +135,12 @@ function PlaygroundCanvas({ containerRef }) {
       }
       context.fill();
     },
-    [dimensions],
+    [dimensions, dotColor],
   );
+
+  useEffect(() => {
+    stageRef.current?.batchDraw();
+  }, [dotColor]);
 
   return (
     <div className="absolute inset-0">

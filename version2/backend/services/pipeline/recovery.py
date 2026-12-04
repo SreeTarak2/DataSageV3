@@ -36,6 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from core.config import settings
+from db.tenant_guard import TenantIsolationError, tenant_scope_query
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,9 @@ async def _recover_one(db, doc: dict, spawn: bool) -> tuple[str, str, object | N
     background processing task when one was spawned.
     """
     dataset_id = str(doc["_id"])
+    user_id = doc.get("user_id")
+    # Tenant tag for every write below; docs are post-backfill so this is set.
+    wid = doc.get("workspace_id") or user_id
     file_path = doc.get("file_path", "")
     s3_key = doc.get("s3_parquet_key")
     status = doc.get("processing_status", "")
@@ -78,7 +82,7 @@ async def _recover_one(db, doc: dict, spawn: bool) -> tuple[str, str, object | N
     file_missing = not file_path or not Path(file_path).exists()
     if file_missing and not (settings.S3_ENABLED and s3_key):
         await db.uploads.update_one(
-            {"_id": dataset_id},
+            tenant_scope_query("uploads", {"_id": dataset_id}, wid, user_id),
             {
                 "$set": {
                     "is_processed": True,
@@ -127,9 +131,11 @@ async def _recover_one(db, doc: dict, spawn: bool) -> tuple[str, str, object | N
     # Reset to pending and clear stale stage records so the frontend /stages
     # view starts fresh. The next claim (pending → running) re-arms the
     # compare-and-swap guard, so concurrent spawns are safe.
-    await db.pipeline_stages.delete_many({"dataset_id": dataset_id})
+    await db.pipeline_stages.delete_many(
+        tenant_scope_query("pipeline_stages", {"dataset_id": dataset_id}, wid, user_id)
+    )
     await db.uploads.update_one(
-        {"_id": dataset_id},
+        tenant_scope_query("uploads", {"_id": dataset_id}, wid, user_id),
         {
             "$set": {
                 "processing_status": "pending",
@@ -237,7 +243,18 @@ async def recover_stuck_datasets(
                 doc.get("processing_progress", 0),
             )
             continue
-        dataset_id, outcome, task = await _recover_one(db, doc, spawn=spawn)
+        try:
+            dataset_id, outcome, task = await _recover_one(db, doc, spawn=spawn)
+        except TenantIsolationError as exc:
+            # A doc with no workspace/user tag has no tenant identity; the
+            # fail-closed guard refuses to write it. Skip it instead of
+            # aborting recovery for every other dataset.
+            logger.error(
+                "[Recovery] Skipping untagged dataset %s: %s",
+                str(doc["_id"])[:8],
+                exc,
+            )
+            continue
         summary[outcome].append(dataset_id)
         if task is not None:
             tasks.append(task)

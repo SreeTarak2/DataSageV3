@@ -48,6 +48,9 @@ class ChatRequest(BaseModel):
     context: Optional[Dict[str, Any]] = None
     conversation_id: Optional[str] = None
     mode: Optional[str] = None
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    reasoning_effort: Optional[str] = None
 
 class ChatResponse(BaseModel):
     response: str

@@ -322,12 +322,12 @@ const DataPreviewTable = ({ dataPreview, loading, onReload, totalRows }) => {
     return (
       <div className="data-table-container min-h-[400px] flex flex-col">
         <div className="data-table-toolbar animate-pulse">
-           <div className="h-10 w-48 bg-white/5 rounded-lg" />
-           <div className="h-10 w-64 bg-white/5 rounded-lg" />
+           <div className="h-10 w-48 bg-surface/5 rounded-lg" />
+           <div className="h-10 w-64 bg-surface/5 rounded-lg" />
         </div>
         <div className="flex-grow p-4 space-y-4">
           {[...Array(8)].map((_, i) => (
-            <div key={i} className="h-10 w-full bg-white/5 rounded-md animate-pulse" style={{ opacity: 1 - i*0.1 }} />
+            <div key={i} className="h-10 w-full bg-surface/5 rounded-md animate-pulse" style={{ opacity: 1 - i*0.1 }} />
           ))}
         </div>
       </div>
@@ -337,7 +337,7 @@ const DataPreviewTable = ({ dataPreview, loading, onReload, totalRows }) => {
   if (!dataPreview || dataPreview.length === 0) {
     return (
       <div className="data-table-container min-h-[300px] flex flex-col items-center justify-center p-10 text-center">
-        <div className="p-4 rounded-2xl bg-white/5 mb-4">
+        <div className="p-4 rounded-2xl bg-surface/5 mb-4">
            <TableIcon className="w-8 h-8 text-muted" />
         </div>
         <h3 className="text-lg font-semibold text-header mb-1">No data available</h3>
@@ -393,7 +393,7 @@ const DataPreviewTable = ({ dataPreview, loading, onReload, totalRows }) => {
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 ml-2 border-l border-white/10 pl-3">
+          <div className="flex items-center gap-1.5 ml-2 border-l border-[var(--border-hover)] pl-3">
             <button
               onClick={() => setShowFilters(!showFilters)}
               className={`data-table-btn ${showFilters || activeFilterCount > 0 ? 'active' : ''}`}
@@ -425,7 +425,7 @@ const DataPreviewTable = ({ dataPreview, loading, onReload, totalRows }) => {
                 <th
                   key={col}
                   onClick={() => handleSort(col)}
-                  className={`group/th sortable border-b border-border py-4 px-6 ${sortCol === col ? 'bg-white/[0.03]' : ''}`}
+                  className={`group/th sortable border-b border-border py-4 px-6 ${sortCol === col ? 'bg-surface/[0.03]' : ''}`}
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 overflow-hidden">
@@ -433,7 +433,7 @@ const DataPreviewTable = ({ dataPreview, loading, onReload, totalRows }) => {
                         columnTypes[col] === 'number' ? 'bg-blue-500/10 text-blue-400' :
                         columnTypes[col] === 'date' ? 'bg-amber-500/10 text-amber-400' :
                         columnTypes[col] === 'boolean' ? 'bg-emerald-500/10 text-emerald-400' :
-                        'bg-white/5 text-muted'
+                        'bg-surface/5 text-muted'
                       }`}>
                         {getColumnTypeIcon(columnTypes[col])}
                       </div>
@@ -461,7 +461,7 @@ const DataPreviewTable = ({ dataPreview, loading, onReload, totalRows }) => {
                         placeholder={`Filter ${col}...`}
                         value={columnFilters[col] || ''}
                         onChange={(e) => setColumnFilters(prev => ({ ...prev, [col]: e.target.value }))}
-                        className="w-full bg-white/5 border border-white/10 rounded-md py-1.5 px-3 text-[12px] focus:border-accent-primary outline-none transition-all placeholder:text-muted/50"
+                        className="w-full bg-surface/5 border border-[var(--border-hover)] rounded-md py-1.5 px-3 text-[12px] focus:border-accent-primary outline-none transition-all placeholder:text-muted/50"
                       />
                     </th>
                   ))}
@@ -473,7 +473,7 @@ const DataPreviewTable = ({ dataPreview, loading, onReload, totalRows }) => {
           <tbody className="divide-y divide-white/[0.04]">
             {pagedData.length > 0 ? (
               pagedData.map((row, idx) => (
-                <tr key={idx} className="hover:bg-white/[0.02] transition-colors group/tr">
+                <tr key={idx} className="hover:bg-surface/[0.02] transition-colors group/tr">
                   {columns.map((col) => {
                     const { display, type } = formatCell(row[col], columnTypes[col]);
                     return (
@@ -503,7 +503,7 @@ const DataPreviewTable = ({ dataPreview, loading, onReload, totalRows }) => {
                         
                         <button 
                           onClick={() => handleCopyCell(String(row[col]))}
-                          className="absolute right-1 top-1/2 -translate-y-1/2 p-1 opacity-0 group-hover:opacity-100 hover:bg-white/10 rounded-md transition-all z-10"
+                          className="absolute right-1 top-1/2 -translate-y-1/2 p-1 opacity-0 group-hover:opacity-100 hover:bg-surface/10 rounded-md transition-all z-10"
                         >
                           <Copy className="w-3 h-3 text-muted" />
                         </button>
@@ -531,7 +531,7 @@ const DataPreviewTable = ({ dataPreview, loading, onReload, totalRows }) => {
             <div className="relative" ref={dropdownRef}>
               <button 
                 onClick={() => setIsPageSizeOpen(!isPageSizeOpen)}
-                className="flex items-center gap-4 bg-white/5 border border-white/10 hover:border-accent-primary/50 rounded-lg py-1.5 px-3 transition-all duration-200 group min-w-[70px] justify-between"
+                className="flex items-center gap-4 bg-surface/5 border border-[var(--border-hover)] hover:border-accent-primary/50 rounded-lg py-1.5 px-3 transition-all duration-200 group min-w-[70px] justify-between"
               >
                 <span className="text-[12px] font-bold text-header">{pageSize}</span>
                 <ChevronDown className={`w-3 h-3 text-muted group-hover:text-header transition-transform duration-300 ${isPageSizeOpen ? 'rotate-180' : ''}`} />
@@ -543,7 +543,7 @@ const DataPreviewTable = ({ dataPreview, loading, onReload, totalRows }) => {
                     initial={{ opacity: 0, y: 10, scale: 0.95 }}
                     animate={{ opacity: 1, y: -4, scale: 1 }}
                     exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                    className="absolute bottom-full left-0 mb-2 min-w-[80px] glass-modern border border-white/10 rounded-xl overflow-hidden z-50 shadow-2xl"
+                    className="absolute bottom-full left-0 mb-2 min-w-[80px] glass-modern border border-[var(--border-hover)] rounded-xl overflow-hidden z-50 shadow-2xl"
                   >
                     {PAGE_SIZE_OPTIONS.map((opt) => (
                       <button
@@ -554,8 +554,8 @@ const DataPreviewTable = ({ dataPreview, loading, onReload, totalRows }) => {
                         }}
                         className={`w-full text-left px-4 py-2 text-[12px] transition-colors ${
                           pageSize === opt 
-                            ? 'bg-accent-primary text-white' 
-                            : 'hover:bg-white/10 text-muted hover:text-header'
+                            ? 'bg-accent-primary text-header' 
+                            : 'hover:bg-surface/10 text-muted hover:text-header'
                         }`}
                       >
                         {opt}
@@ -567,7 +567,7 @@ const DataPreviewTable = ({ dataPreview, loading, onReload, totalRows }) => {
             </div>
             <span className="opacity-70 whitespace-nowrap">rows per page</span>
           </div>
-          <div className="h-4 w-[1px] bg-white/10 hidden sm:block" />
+          <div className="h-4 w-[1px] bg-surface/10 hidden sm:block" />
           <span className="hidden sm:block opacity-60">
              Showing {Math.min(totalFilteredRows, page * pageSize + 1)}-{Math.min(totalFilteredRows, (page + 1) * pageSize)} of {totalFilteredRows.toLocaleString()}
           </span>
@@ -603,8 +603,8 @@ const DataPreviewTable = ({ dataPreview, loading, onReload, totalRows }) => {
                   onClick={() => setPage(pageNum)}
                   className={`min-w-[32px] h-8 rounded-lg text-[12px] font-semibold transition-all ${
                     page === pageNum 
-                      ? 'bg-accent-primary text-white shadow-lg shadow-accent-primary/20' 
-                      : 'hover:bg-white/5 text-muted hover:text-header'
+                      ? 'bg-accent-primary text-header shadow-lg shadow-accent-primary/20' 
+                      : 'hover:bg-surface/5 text-muted hover:text-header'
                   }`}
                 >
                   {pageNum + 1}

@@ -14,7 +14,7 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Callable, Optional
 
 from pydantic import BaseModel
 
@@ -201,6 +201,7 @@ class BaseAgent(ABC):
         user_id: str,
         df: Any | None = None,
         schema: str | None = None,
+        progress: Optional[Callable[[str, int], None]] = None,
     ) -> dict[str, Any]:
         # ── Prompt injection guard ─────────────────────────────────
         is_valid, reason, clean_query = sanitize_and_validate(query)
@@ -292,9 +293,9 @@ class BaseAgent(ABC):
                 run_timeout = settings.AGENT_RUN_TIMEOUT
                 if run_timeout > 0:
                     async with asyncio.timeout(run_timeout):
-                        observations = await self._run_loop(context)
+                        observations = await self._run_loop(context, progress=progress)
                 else:
-                    observations = await self._run_loop(context)
+                    observations = await self._run_loop(context, progress=progress)
             except TimeoutError:
                 logger.error(
                     "[%s] Agent run timed out after %ds (cid=%s)",
@@ -544,10 +545,19 @@ class BaseAgent(ABC):
             if _stream_acquired:
                 agent_concurrency_limiter.release(self.__class__.__name__)
 
-    async def _run_loop(self, context: AgentContext) -> list[ToolResult]:
+    async def _run_loop(
+        self,
+        context: AgentContext,
+        progress: Optional[Callable[[str, int], None]] = None,
+    ) -> list[ToolResult]:
         observations: list[ToolResult] = []
 
-        for _ in range(self.MAX_ITERATIONS):
+        for i in range(self.MAX_ITERATIONS):
+            if progress:
+                try:
+                    progress(f"Deciding next tool (iter {i + 1})", i + 1)
+                except Exception:
+                    pass
             try:
                 decision = await self._reason(observations, context)
             except Exception as e:
@@ -559,6 +569,12 @@ class BaseAgent(ABC):
 
             obs = await self._act(decision, observations, context)
             observations.append(obs)
+
+            if progress:
+                try:
+                    progress(f"Ran {obs.tool}", i + 1)
+                except Exception:
+                    pass
 
             if obs.tool == "memory" and obs.success:
                 break
@@ -624,7 +640,11 @@ class BaseAgent(ABC):
                     model_role="complex_analysis",
                     expect_json=False,
                     temperature=0.1,
-                    max_tokens=32,
+                    # 32 was far too small: reasoning-capable models count
+                    # reasoning tokens inside max_tokens, so the trace alone
+                    # exhausted the budget (finish_reason=length) and every
+                    # reasoning step silently defaulted to DONE.
+                    max_tokens=512,
                 )
             except Exception as exc:
                 logger.warning("[REASON] Reasoning model failed (%s); defaulting to DONE.", exc)
@@ -770,7 +790,7 @@ class BaseAgent(ABC):
     ) -> str:
         with tracer.start_as_current_span(f"agent.{self.__class__.__name__}.synthesize"):
             if not observations:
-                return "No data available to answer your question."
+                return ("I ran the analysis tools but got no data back for that question. Try rephrasing with a specific column, for example: \"average stress_score by country\".")
 
             snippets = self._build_synthesis_snippets(observations)
             prompt = get_narrative_synthesis_prompt(query, snippets)

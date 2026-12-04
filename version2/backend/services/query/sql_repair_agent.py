@@ -49,6 +49,7 @@ class SQLErrorType(Enum):
     MISSING_ALIAS = "missing_alias"  # E-03: AS) → alias missing
     UNION_MISMATCH = "union_mismatch"  # E-04: UNION column count mismatch
     COLUMN_NOT_FOUND = "column_not_found"  # hallucinated column name
+    TABLE_NOT_FOUND = "table_not_found"  # hallucinated table/alias (e.g. "d")
     WINDOW_IN_AGGREGATE = "window_in_aggregate"  # aggregate cannot contain window fn
     SCHEMA_PARSE_FAIL = "schema_parse_fail"  # E-01: whitelist was empty
     GENERIC = "generic"  # anything else
@@ -190,6 +191,28 @@ def classify_sql_error(error_msg: str, sql: str = "") -> SQLErrorClass:
                 "or use a WITH clause (CTE) to combine results without UNION."
             ),
             can_rule_repair=False,
+        )
+
+    # E-06: Unknown table/alias reference — model wrote "FROM d" or "d.col"
+    # without defining "d". The only registered table is "data", so this is
+    # fixable deterministically without an LLM call. Must be checked BEFORE
+    # the column_not_found branch, which also matches "binder error".
+    bad_table_match = re.search(
+        r'referenced table ["\']([A-Za-z_][A-Za-z0-9_]*)["\'] not found',
+        error_msg,
+        re.IGNORECASE,
+    )
+    if bad_table_match:
+        return SQLErrorClass(
+            error_type=SQLErrorType.TABLE_NOT_FOUND,
+            original_error=error_msg,
+            repair_hint=(
+                f"The query references table '{bad_table_match.group(1)}' which does not "
+                "exist. The ONLY table in this database is named 'data'. "
+                "Rewrite every FROM/JOIN to use 'data' and remove any "
+                f"'{bad_table_match.group(1)}.' column qualifiers."
+            ),
+            can_rule_repair=True,
         )
 
     # Column not found — model hallucinated a column name
@@ -335,6 +358,53 @@ def repair_missing_alias(sql: str) -> str:
 
     if repaired != sql:
         logger.info("[repair_missing_alias] Rule-based alias repair applied")
+    return repaired
+
+
+# ---------------------------------------------------------------------------
+# [FIX E-06]  Rule-based repair: unknown table reference
+# ---------------------------------------------------------------------------
+
+
+def repair_unknown_table(sql: str, error_msg: str) -> str:
+    """
+    Rewrite references to a non-existent table/alias to the one real table.
+
+    The executor registers the DataFrame as ``data`` (conn.register("data", ...)).
+    When the model emits ``SELECT d.country FROM data`` or ``FROM d``, DuckDB
+    raises ``Binder Error: Referenced table "d" not found``. Fix without an
+    LLM call:
+      - ``FROM d`` / ``JOIN d``  →  ``FROM data`` / ``JOIN data``
+      - ``d.col`` qualifiers     →  ``col`` (columns live directly on `data`)
+    """
+    if not sql:
+        return sql
+    m = re.search(
+        r'referenced table ["\']([A-Za-z_][A-Za-z0-9_]*)["\'] not found',
+        error_msg,
+        re.IGNORECASE,
+    )
+    if not m:
+        return sql
+    bad = m.group(1)
+    if bad.lower() == "data":
+        return sql
+    repaired = re.sub(
+        rf"\b(FROM|JOIN)\s+{re.escape(bad)}\b",
+        r"\1 data",
+        sql,
+        flags=re.IGNORECASE,
+    )
+    repaired = re.sub(
+        rf"\b{re.escape(bad)}\.",
+        "",
+        repaired,
+        flags=re.IGNORECASE,
+    )
+    if repaired != sql:
+        logger.info(
+            f"[repair_unknown_table] Rewrote references to '{bad}' → 'data'"
+        )
     return repaired
 
 
@@ -525,6 +595,13 @@ class SQLRepairAgent:
         schema_block: str = "",
     ) -> RepairResult:
         attempt_log: list[str] = []
+        def _record_repair(method: str) -> None:
+            try:
+                from services.metrics.data_agent_levels import record_repair
+                record_repair(method)
+            except Exception:
+                pass
+
         columns = extract_columns_from_df(df)
         error_class = classify_sql_error(error_msg, sql)
 
@@ -539,6 +616,7 @@ class SQLRepairAgent:
                 if is_valid:
                     attempt_log.append("Rule-based repair succeeded")
                     logger.info("[SQLRepairAgent] Rule-based repair succeeded")
+                    _record_repair("rule")
                     return RepairResult(
                         sql=repaired_sql,
                         was_repaired=True,
@@ -552,11 +630,19 @@ class SQLRepairAgent:
                     )
                     logger.warning(f"[SQLRepairAgent] Rule repair invalid: {validation_error}")
 
-        # LLM-guided repair
-        for llm_attempt in range(1, self._max_repair_attempts + 1):
+        # LLM-guided repair. Mechanical binder errors (unknown table/column)
+        # are near-deterministic fixes — one LLM attempt is enough; spending
+        # two 7s round-trips on them is pure latency.
+        max_llm_attempts = (
+            1
+            if error_class.error_type
+            in (SQLErrorType.TABLE_NOT_FOUND, SQLErrorType.COLUMN_NOT_FOUND)
+            else self._max_repair_attempts
+        )
+        for llm_attempt in range(1, max_llm_attempts + 1):
             attempt_log.append(f"LLM repair attempt {llm_attempt}")
             logger.info(
-                f"[SQLRepairAgent] LLM repair attempt {llm_attempt}/{self._max_repair_attempts}"
+                f"[SQLRepairAgent] LLM repair attempt {llm_attempt}/{max_llm_attempts}"
             )
             try:
                 prompt = build_targeted_repair_prompt(
@@ -571,7 +657,10 @@ class SQLRepairAgent:
                     model_role="sql_generator",
                     expect_json=False,
                     temperature=0.0,
-                    max_tokens=600,
+                    # 600 was too small: repair prompts carry the full schema
+                    # block and the failed SQL, and the model hit
+                    # finish_reason=length, failing every repair attempt.
+                    max_tokens=1200,
                 )
                 repaired_sql = self._clean_sql(repaired_sql)
                 is_valid, validation_error = self._quick_validate(repaired_sql)
@@ -579,6 +668,7 @@ class SQLRepairAgent:
                 if is_valid:
                     attempt_log.append(f"LLM repair attempt {llm_attempt} succeeded")
                     logger.info(f"[SQLRepairAgent] LLM repair succeeded on attempt {llm_attempt}")
+                    _record_repair("llm")
                     return RepairResult(
                         sql=repaired_sql,
                         was_repaired=True,
@@ -599,15 +689,34 @@ class SQLRepairAgent:
                     exc_info=True,
                 )
 
-        # Simplified fallback SQL
-        fallback = self._build_fallback_sql(columns, original_query)
+        # Simplified fallback SQL — only if it can still answer the original
+        # query. A wrong-but-successful fallback is worse than an honest error.
+        fallback = self._build_fallback_sql(columns, original_query, df=df)
+        if fallback is None:
+            attempt_log.append(
+                "All LLM repair attempts failed and fallback was refused "
+                "(no query-relevant columns) — returning honest failure"
+            )
+            logger.warning(
+                f"[SQLRepairAgent] All repairs failed for error: {error_msg[:80]}. "
+                "Fallback refused — returning was_repaired=False."
+            )
+            _record_repair("refused")
+            return RepairResult(
+                sql="",
+                was_repaired=False,
+                repair_method="none",
+                error_class=error_class,
+                attempt_log=attempt_log,
+            )
         attempt_log.append(
-            f"All {self._max_repair_attempts} LLM repair attempts failed — "
+            f"All {max_llm_attempts} LLM repair attempts failed — "
             f"using simplified fallback SQL"
         )
         logger.warning(
             f"[SQLRepairAgent] All repairs failed for error: {error_msg[:80]}. Using fallback SQL."
         )
+        _record_repair("fallback")
         return RepairResult(
             sql=fallback,
             was_repaired=True,
@@ -628,6 +737,8 @@ class SQLRepairAgent:
             return repair_missing_alias(sql)
         if error_class.error_type == SQLErrorType.UNION_MISMATCH:
             return repair_union_mismatch(sql, columns)
+        if error_class.error_type == SQLErrorType.TABLE_NOT_FOUND:
+            return repair_unknown_table(sql, error_class.original_error)
         return sql
 
     def _clean_sql(self, raw: str) -> str:
@@ -670,25 +781,82 @@ class SQLRepairAgent:
 
         return True, ""
 
-    def _build_fallback_sql(self, columns: list[str], query: str) -> str:
-        cat_col = next(
-            (
-                c
-                for c in columns
-                if not any(c.lower().endswith(s) for s in ("_id", "_key", "_uuid"))
-            ),
-            columns[0] if columns else "rowid",
+    def _build_fallback_sql(
+        self,
+        columns: list[str],
+        query: str,
+        df: Optional[pl.DataFrame] = None,
+    ) -> Optional[str]:
+        """Build a fallback SQL that still answers the ORIGINAL query.
+
+        Uses only columns actually mentioned in the user's query, so the
+        fallback can never silently answer a different question (the old
+        version grouped by the first arbitrary column — e.g. `age` — and
+        returned a wrong-but-successful result).
+
+        Returns None when no column mentioned in the query exists in the
+        schema — an honest failure is better than unrelated data.
+        """
+        q = (query or "").lower()
+        mentioned = [
+            c for c in columns if re.search(r"\b" + re.escape(c.lower()) + r"\b", q)
+        ]
+        if not mentioned:
+            logger.warning(
+                "[SQLRepairAgent] Fallback refused: no columns from the original "
+                f"query exist in the schema (query='{query[:80]}')"
+            )
+            return None
+
+        numeric: set = set()
+        if df is not None:
+            numeric = {c for c in df.columns if df.schema[c].is_numeric()}
+
+        measures = [c for c in mentioned if c in numeric]
+        group_cols = [c for c in mentioned if c not in numeric]
+
+        agg = "COUNT(*)"
+        if re.search(r"\bmedian\b", q):
+            agg = "MEDIAN"
+        elif re.search(r"\b(average|avg|mean)\b", q):
+            agg = "AVG"
+        elif re.search(r"\bsum\b", q):
+            agg = "SUM"
+        elif re.search(r"\bmax\b", q):
+            agg = "MAX"
+        elif re.search(r"\bmin\b", q):
+            agg = "MIN"
+
+        if group_cols:
+            cat_col = group_cols[0]
+            quoted = f'"{cat_col}"' if " " in cat_col else cat_col
+            measure = measures[0] if measures else None
+            expr = f"{agg}({measure})" if (measure and agg != "COUNT(*)") else "COUNT(*)"
+            fallback = (
+                f"SELECT {quoted}, {expr} AS value\n"
+                f"FROM data\n"
+                f"GROUP BY {quoted}\n"
+                f"ORDER BY value DESC\n"
+                f"LIMIT 20;"
+            )
+            logger.info(
+                f"[SQLRepairAgent] Fallback SQL built from query columns: {cat_col}"
+            )
+            return fallback
+
+        if measures:
+            expr = f"{agg}({measures[0]})" if agg != "COUNT(*)" else "COUNT(*)"
+            fallback = f"SELECT {expr} AS value\nFROM data;"
+            logger.info(
+                f"[SQLRepairAgent] Fallback SQL built from query column: {measures[0]}"
+            )
+            return fallback
+
+        logger.warning(
+            "[SQLRepairAgent] Fallback refused: query mentions no usable measure "
+            f"or group column (query='{query[:80]}')"
         )
-        quoted = f'"{cat_col}"' if " " in cat_col else cat_col
-        fallback = (
-            f"SELECT {quoted}, COUNT(*) AS row_count\n"
-            f"FROM data\n"
-            f"GROUP BY {quoted}\n"
-            f"ORDER BY row_count DESC\n"
-            f"LIMIT 20;"
-        )
-        logger.info(f"[SQLRepairAgent] Fallback SQL built using column: {cat_col}")
-        return fallback
+        return None
 
 
 # ---------------------------------------------------------------------------

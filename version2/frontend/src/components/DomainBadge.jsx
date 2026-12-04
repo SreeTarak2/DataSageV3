@@ -6,7 +6,7 @@
  */
 
 import React from 'react';
-import { Brain, Sparkles, FileSearch } from 'lucide-react';
+import { Brain, FileSearch } from 'lucide-react';
 
 const DomainBadge = ({ domain, confidence, method }) => {
     if (!domain) return null;
@@ -46,7 +46,7 @@ const DomainBadge = ({ domain, confidence, method }) => {
                 return <Brain className="w-3.5 h-3.5" />;
             case 'auto':
             case 'automatic':
-                return <Sparkles className="w-3.5 h-3.5" />;
+                return <Brain className="w-3.5 h-3.5" />;
             default:
                 return <FileSearch className="w-3.5 h-3.5" />;
         }

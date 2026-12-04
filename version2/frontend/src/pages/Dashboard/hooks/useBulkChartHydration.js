@@ -16,7 +16,9 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { toast } from 'react-hot-toast';
 import useDatasetStore from '../../../store/datasetStore';
+import useDashboardActionStore from '../../../store/dashboardActionStore';
 
 const hasRenderableChartData = (component = {}) => {
   const raw = component?.chart_data || component?.chartData || null;
@@ -42,6 +44,9 @@ const hasRenderableChartData = (component = {}) => {
 
 export const useBulkChartHydration = (selectedDataset, config) => {
   const { setDashboardConfig } = useDatasetStore();
+  // While a cross-filter is active the filtered view owns chart rendering;
+  // hydrating unfiltered data here would race and overwrite it.
+  const crossFilterActive = useDashboardActionStore((s) => s.crossFilterActive);
   const inFlightRef = useRef(false);
   const firedSignaturesRef = useRef(new Set());
   const [bulkHydrating, setBulkHydrating] = useState(false);
@@ -56,8 +61,18 @@ export const useBulkChartHydration = (selectedDataset, config) => {
     firedSignaturesRef.current = new Set();
   }, [datasetId]);
 
+  // Clearing a cross-filter restores some charts to "no data yet"; allow the
+  // auto-hydration guard to fire once more so they render the full dataset.
+  const prevFilterActiveRef = useRef(false);
   useEffect(() => {
-    if (!datasetId) return;
+    if (prevFilterActiveRef.current && !crossFilterActive) {
+      firedSignaturesRef.current = new Set();
+    }
+    prevFilterActiveRef.current = crossFilterActive;
+  }, [crossFilterActive]);
+
+  useEffect(() => {
+    if (!datasetId || crossFilterActive) return;
 
     const components = Array.isArray(config?.components) ? config.components : [];
 
@@ -104,6 +119,13 @@ export const useBulkChartHydration = (selectedDataset, config) => {
         const result = await res.json();
         const results = Array.isArray(result.results) ? result.results : [];
         if (results.length === 0) return;
+        const failedCount = results.filter((item) => item?.success === false).length;
+        if (failedCount > 0) {
+          toast.error(
+            `${failedCount} chart${failedCount === 1 ? '' : 's'} could not load. Use Retry on the affected chart.`,
+            { id: `chart-hydration-${datasetId}`, duration: 5000 },
+          );
+        }
 
         // Backend indexes results by position in the SENT (configOnly) array.
         // Map those back to the original components array index before merging.
@@ -142,7 +164,7 @@ export const useBulkChartHydration = (selectedDataset, config) => {
     };
 
     run();
-  }, [datasetId, config, setDashboardConfig]);
+  }, [datasetId, config, crossFilterActive, setDashboardConfig]);
 
   return { bulkHydrating };
 };

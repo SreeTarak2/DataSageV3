@@ -13,7 +13,7 @@
  */
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Send, Loader2, X, History, Plus, TrendingUp, BarChart3, Lightbulb, MessageSquare, HelpCircle, Code2 } from 'lucide-react';
+import { Send, Loader2, X, History, Plus, TrendingUp, BarChart3, Lightbulb, MessageSquare, HelpCircle, Code2, MoreVertical, Download, Share2 } from 'lucide-react';
 import ChatInput from '@/components/features/playground/ChatInput';
 import { motion } from 'framer-motion'; 
 import { toast } from 'react-hot-toast';
@@ -29,13 +29,15 @@ import CorrectionCapture from '@/components/features/chat/CorrectionCapture';
 import ChatHistoryModal from '@/components/features/observatory/ChatHistoryModal';
 import SqlEditorPanel from '@/components/features/sql/SqlEditorPanel';
 import Logo from '@/components/common/Logo';
-import { insightAPI } from '@/services/api';
+import { insightAPI, datasetAPI, chatAPI } from '@/services/api';
 
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import ChatMessage from '@/components/features/chat/ChatMessage';
 import ModernReasoningBlock from '@/components/features/chat/ModernReasoningBlock';
+import ShowWorkBlock from '@/components/features/chat/ShowWorkBlock';
+import ChartRenderer from '@/components/features/charts/ChartRenderer';
 import {
   COPILOT_MODES,
   RATE_LIMIT_TOTAL,
@@ -63,8 +65,24 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
         finishStreaming,
         cancelStreaming,
         currentConversationId,
+        hydrateConversationCharts,
 
     } = useChatStore();
+
+    // Fetch-on-open: the conversation list is slim (no message bodies), and
+    // after a refresh localStorage strips chart_config. Re-fetch the open
+    // conversation once from the backend so history + charts render.
+    const hydratedConvRef = useRef(null);
+    useEffect(() => {
+        if (!currentConversationId) return;
+        if (hydratedConvRef.current === currentConversationId) return;
+        const conv = useChatStore.getState().conversations?.[currentConversationId];
+        const needsFetch = !conv
+            || !conv.messages?.length
+            || conv.messages.some((m) => m.hasChart && !m.chart_config);
+        hydratedConvRef.current = currentConversationId;
+        if (needsFetch) hydrateConversationCharts?.(currentConversationId);
+    }, [currentConversationId, hydrateConversationCharts]);
 
     // Resizing logic
     const [width, setWidth] = useState(() => {
@@ -115,8 +133,25 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
     const [inputMessage, setInputMessage] = useState('');
     const [expandedTechnicalDetails, setExpandedTechnicalDetails] = useState({});
     const [streamingChartConfig, setStreamingChartConfig] = useState(null);
+    const [streamingExportMenuOpen, setStreamingExportMenuOpen] = useState(false);
+    const streamingExportMenuRef = useRef(null);
+    useEffect(() => {
+        if (!streamingExportMenuOpen) return;
+        const onDocMouseDown = (e) => {
+            if (streamingExportMenuRef.current && !streamingExportMenuRef.current.contains(e.target)) setStreamingExportMenuOpen(false);
+        };
+        document.addEventListener('mousedown', onDocMouseDown);
+        return () => document.removeEventListener('mousedown', onDocMouseDown);
+    }, [streamingExportMenuOpen]);
+    const handleStreamingChartExport = (format) => {
+        setStreamingExportMenuOpen(false);
+        window.dispatchEvent(new CustomEvent('chart-export-action', {
+            detail: { chartId: 'streaming-chat-chart', format },
+        }));
+    };
     const [showHistoryModal, setShowHistoryModal] = useState(false);
     const [thinkingSteps, setThinkingSteps] = useState([]);
+    const [streamingShowWork, setStreamingShowWork] = useState(null);
     const [rateLimitRemaining, setRateLimitRemaining] = useState(null);
     const [rateLimitCountdown, setRateLimitCountdown] = useState(null);
     const [followUpMap, setFollowUpMap] = useState({}); // { [msgId]: string[] }
@@ -124,10 +159,12 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
     const [editingMessageId, setEditingMessageId] = useState(null);
     const [editingMessageContent, setEditingMessageContent] = useState('');
     const thinkingStepsRef = useRef([]);
+    const streamingShowWorkRef = useRef(null);
     const [sharedSqlContent, setSharedSqlContent] = useState(null);
 
     const [dismissedMessages, setDismissedMessages] = useState(new Set());
     const [pendingBelief, setPendingBelief] = useState(null);
+    const [pqQuestions, setPqQuestions] = useState(null); // suggested questions from dataset intelligence
     const streamingMetaRef = useRef({ sql_fallback: false, column_corrections: {}, chart_error: false });
     const lastStreamingMsgIdRef = useRef(null);
 
@@ -147,6 +184,9 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
     useEffect(() => {
       thinkingStepsRef.current = thinkingSteps;
     }, [thinkingSteps]);
+    useEffect(() => {
+      streamingShowWorkRef.current = streamingShowWork;
+    }, [streamingShowWork]);
 
     // WebSocket — all callbacks use refs to keep identity stable
     const { isConnected, connect, disconnect, sendMessage: wsSendMessage, sendCancel, sendRegenerate } = useWebSocket({
@@ -185,15 +225,20 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
         onThinkingStep: useCallback((step) => {
             setThinkingSteps(prev => [...prev, step]);
         }, [setThinkingSteps]),
-        onDone: useCallback(({ conversationId, chartConfig, sql, resultTable, insights = [], data_summary = '', follow_up_suggestions, show_follow_up_suggestions = false, rate_limit_remaining, sql_fallback, column_corrections }) => {
+        onShowWork: useCallback((showWork) => {
+            if (showWork) setStreamingShowWork(showWork);
+        }, [setStreamingShowWork]),
+        onDone: useCallback(({ conversationId, chartConfig, sql, resultTable, insights = [], data_summary = '', follow_up_suggestions, show_follow_up_suggestions = false, rate_limit_remaining, sql_fallback, column_corrections, showWork }) => {
             if (conversationId) setCurrentConversation(conversationId);
             const content = useChatStore.getState().streamingContent;
             const savedSteps = thinkingStepsRef.current;
-            finishStreaming(content, chartConfig || streamingChartConfigRef.current, sql, insights, data_summary, resultTable, follow_up_suggestions || [], show_follow_up_suggestions, null, savedSteps);
+            finishStreaming(content, chartConfig || streamingChartConfigRef.current, sql, insights, data_summary, resultTable, follow_up_suggestions || [], show_follow_up_suggestions, null, savedSteps, showWork || streamingShowWorkRef.current);
             setStreamingChartConfig(null);
             currentClientMessageIdRef.current = null;
             setThinkingSteps([]);
             thinkingStepsRef.current = [];
+            setStreamingShowWork(null);
+            streamingShowWorkRef.current = null;
             if (rate_limit_remaining !== null && rate_limit_remaining !== undefined) {
                 setRateLimitRemaining(rate_limit_remaining);
             }
@@ -229,6 +274,8 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
             cancelStreaming();
             currentClientMessageIdRef.current = null;
             setThinkingSteps([]);
+            setStreamingShowWork(null);
+            streamingShowWorkRef.current = null;
             if (err?.type === 'auth') return;
             if (err?.type === 'connection') return;
             const message = err?.detail || err?.content || '';
@@ -249,8 +296,12 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
             }
         }, [cancelStreaming, setThinkingSteps, setRateLimitCountdown]),
         onCleaningRedirect: useCallback(() => {
-            // Cleaning guard blocked the query — jump to the Data Briefing so
-            // the user can review pending number-changing cleaning actions.
+            // If inside a Project Workspace, switch to its Data & Rules tab inline
+            if (window.location.pathname.startsWith('/app/projects/')) {
+                window.dispatchEvent(new CustomEvent('project-open-tab', { detail: { tab: 'data' } }));
+                return;
+            }
+            // Otherwise jump to standalone Data Briefing
             const datasetId = selectedDataset?.id;
             if (datasetId) {
                 navigate(`/app/datasets/${datasetId}/briefing`);
@@ -323,6 +374,21 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
         'Suggest a better visualization',
     ] : null;
 
+    // ── Suggested questions from backend dataset intelligence (deterministic, free)
+    useEffect(() => {
+        setPqQuestions(null);
+        if (!selectedDataset?.id || mode === 'sql_analyst') return;
+        let cancelled = false;
+        datasetAPI.getPredictiveQuestions(selectedDataset.id, { max_questions: 8, use_llm: false })
+            .then((res) => {
+                if (cancelled) return;
+                const qs = (res.data?.questions || []).map((q) => q.question).filter(Boolean);
+                setPqQuestions(qs.length ? qs : null);
+            })
+            .catch(() => { if (!cancelled) setPqQuestions(null); });
+        return () => { cancelled = true; };
+    }, [selectedDataset?.id, mode]);
+
     // ── Dataset-aware starter suggestions
     const datasetSuggestions = useMemo(() => {
         if (!selectedDataset) return [];
@@ -353,6 +419,12 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
             : cols.filter(c => !numCols.includes(c));
         const hasDate = cols.some(c => /date|time|year|month|day/.test(c.toLowerCase()));
 
+        // Prefer backend-generated questions (schema-aware, dataset intelligence) when available
+        if (pqQuestions && pqQuestions.length) {
+            const icons = [TrendingUp, BarChart3, Lightbulb, MessageSquare];
+            return pqQuestions.slice(0, 6).map((text, i) => ({ icon: icons[i % icons.length], text }));
+        }
+
         const suggestions = [];
         if (hasDate && numCols[0]) suggestions.push({ icon: TrendingUp, text: `Show the trend of ${toLabel(numCols[0])} over time` });
         else if (numCols[0]) suggestions.push({ icon: TrendingUp, text: `What are the highest and lowest ${toLabel(numCols[0])} values?` });
@@ -360,13 +432,52 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
         suggestions.push({ icon: Lightbulb, text: 'Find outliers or unusual patterns' });
         suggestions.push({ icon: MessageSquare, text: 'Give me an executive summary of this dataset' });
         return suggestions.slice(0, 4);
-    }, [selectedDataset, mode]);
+    }, [selectedDataset, mode, pqQuestions]);
+
+    // ── Share links ──
+    const isServerConvId = (id) => typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id);
+    const copyShareUrl = async (urlPath, alreadyExisted) => {
+        const url = `${window.location.origin}${urlPath}`;
+        await navigator.clipboard.writeText(url);
+        toast(alreadyExisted ? 'Share link copied — this chat is already public' : 'Share link copied — anyone with the link can view it', {
+            duration: 3000,
+            style: { background: '#0f172a', color: '#e2e8f0', fontSize: '13px' },
+            icon: '🔗',
+        });
+    };
+
+    const handleShareConversation = useCallback(async () => {
+        const convId = currentConversationId;
+        if (!convId) { toast('Start a conversation first', { style: { background: '#0f172a', color: '#e2e8f0', fontSize: '13px' } }); return; }
+        if (!isServerConvId(convId)) { toast('Send a message first so the chat is saved', { style: { background: '#0f172a', color: '#e2e8f0', fontSize: '13px' } }); return; }
+        try {
+            const res = await chatAPI.createShare(convId);
+            await copyShareUrl(res.data.url_path, res.data.already_existed);
+        } catch (err) {
+            console.error('Share failed:', err);
+            toast('Could not create a share link', { style: { background: '#0f172a', color: '#e2e8f0', fontSize: '13px' } });
+        }
+    }, [currentConversationId]);
+
+    const handleShareChart = useCallback(async (messageId) => {
+        const convId = currentConversationId;
+        if (!convId || !isServerConvId(convId)) { toast('Send a message first so the chat is saved', { style: { background: '#0f172a', color: '#e2e8f0', fontSize: '13px' } }); return; }
+        try {
+            const res = await chatAPI.shareMessage(convId, messageId);
+            await copyShareUrl(res.data.url_path, res.data.already_existed);
+        } catch (err) {
+            console.error('Chart share failed:', err);
+            toast('Could not share this chart', { style: { background: '#0f172a', color: '#e2e8f0', fontSize: '13px' } });
+        }
+    }, [currentConversationId]);
 
     const handleStopGeneration = useCallback(() => {
         const clientMsgId = currentClientMessageIdRef.current;
         if (clientMsgId) sendCancel(clientMsgId);
         cancelStreaming();
         setThinkingSteps([]);
+        setStreamingShowWork(null);
+        streamingShowWorkRef.current = null;
         currentClientMessageIdRef.current = null;
     }, [sendCancel, cancelStreaming]);
 
@@ -406,7 +517,7 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
         }
     }, [selectedDataset]);
 
-    const handleSendMessage = async (msgOverride = null) => {
+    const handleSendMessage = async (msgOverride = null, sendMeta = null) => {
         if (sendingGuardRef.current) return;
         sendingGuardRef.current = true;
 
@@ -414,6 +525,28 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
         if (!rawMsg || isAITyping || !selectedDataset?.id) {
             sendingGuardRef.current = false;
             return;
+        }
+
+        // Resolve provider/model/effort from ChatInput meta or persisted user choice
+        let selectedProvider = sendMeta?.provider || null;
+        let selectedModel = sendMeta?.model || null;
+        let reasoningEffort = sendMeta?.reasoningEffort || null;
+        if (!selectedModel) {
+            try {
+                const stored = JSON.parse(localStorage.getItem('signal-chat-model') || 'null');
+                if (stored?.provider && stored?.model) {
+                    selectedProvider = stored.provider;
+                    selectedModel = stored.model;
+                }
+            } catch { /* ignore */ }
+        }
+        if (!reasoningEffort) {
+            try {
+                const idx = Number(localStorage.getItem('signal-chat-effort'));
+                reasoningEffort = idx === 0 ? 'low' : idx === 2 ? 'high' : 'medium';
+            } catch {
+                reasoningEffort = 'medium';
+            }
         }
 
         // Check for component addition intent BEFORE sending to AI
@@ -502,14 +635,29 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
                     streaming: true,
                     mode: mode,
                     archetype: mode === 'investigator' ? 'analyst' : (mode === 'chart_expert' || mode === 'data_prep' || mode === 'sql_analyst') ? 'expert' : 'explorer',
+                    provider: selectedProvider,
+                    model: selectedModel,
+                    reasoningEffort,
                 });
                 if (clientMsgId) {
                     currentClientMessageIdRef.current = clientMsgId;
                 } else {
-                    await sendMessage(msg, selectedDataset.id, convId, { skipUserMessage: true });
+                    await sendMessage(msg, selectedDataset.id, convId, {
+                        skipUserMessage: true,
+                        mode,
+                        provider: selectedProvider,
+                        model: selectedModel,
+                        reasoningEffort,
+                    });
                 }
             } else {
-                await sendMessage(msg, selectedDataset.id, convId, { skipUserMessage: true });
+                await sendMessage(msg, selectedDataset.id, convId, {
+                    skipUserMessage: true,
+                    mode,
+                    provider: selectedProvider,
+                    model: selectedModel,
+                    reasoningEffort,
+                });
             }
         } catch (err) {
             console.error('Failed to process message:', err);
@@ -575,6 +723,8 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
         lastStreamingMsgIdRef.current = aiMsgId;
         startStreaming(aiMsgId);
         setThinkingSteps([]);
+        setStreamingShowWork(null);
+        streamingShowWorkRef.current = null;
 
         const regenClientId = sendRegenerate?.({
             conversationId: currentConversationId,
@@ -622,7 +772,9 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
         const msg = messages.find(m => m.id === messageId);
         if (!msg) return;
         if (msg.role === 'user') {
-            setInputMessage(msg.content);
+            // Re-run the question in place (ChatGPT-style), don't paste it
+            // into the input box. Editing stays available via the edit affordance.
+            handleSendMessage(msg.content);
         } else {
             handleRegenerate(messageId);
         }
@@ -699,6 +851,9 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
                         <button onClick={() => startNewConversation(selectedDataset.id)} className="chat-toolbar-btn" title="New Chat"><Plus size={16} /></button>
                     )}
                     <button onClick={() => setShowHistoryModal(true)} className="chat-toolbar-btn" title="History"><History size={16} /></button>
+                    {selectedDataset && currentConversationId && (
+                        <button onClick={handleShareConversation} className="chat-toolbar-btn" title="Copy share link (public read-only view)"><Share2 size={15} /></button>
+                    )}
                     <div className="w-px h-3.5 bg-white/[0.06] mx-1" />
                     <button onClick={onClose} className="chat-toolbar-btn" title="Close"><X size={16} /></button>
                 </div>
@@ -798,6 +953,7 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
                                         toggleTechnicalDetails={(id) => setExpandedTechnicalDetails(p => ({ ...p, [id]: !p[id] }))}
                                         expandedTechnicalDetails={expandedTechnicalDetails}
                                         onRerun={handleRerun}
+                                        onShareChart={handleShareChart}
                                         onSuggestionClick={(s) => handleSendMessage(s)}
                                         followUpOverride={followUpMap[visibleMsg.id] || null}
                                         msgMeta={msgMetaMap[visibleMsg.id] || null}
@@ -866,6 +1022,60 @@ const SideChatPanel = ({ isOpen, onClose, className, chartContext, onClearChartC
                                                 </div>
                                             ) : (
                                                 <ModernReasoningBlock thinkingSteps={thinkingSteps} isStreaming={true} />
+                                            )}
+                                            {streamingShowWork?.sql && (
+                                                <ShowWorkBlock showWork={streamingShowWork} />
+                                            )}
+                                            {streamingChartConfig?.data?.length > 0 && (
+                                                <div className="chat-chart">
+                                                    <div className="chat-chart__header">
+                                                        <span className="chat-chart__title">
+                                                            {streamingChartConfig.layout?.title?.text || streamingChartConfig.layout?.title || 'Visualization'}
+                                                        </span>
+                                                        <div className="chat-chart__menu" ref={streamingExportMenuRef}>
+                                                            <button
+                                                                type="button"
+                                                                className="chat-chart__menu-btn"
+                                                                onClick={() => setStreamingExportMenuOpen((v) => !v)}
+                                                                title="Chart options"
+                                                                aria-label="Chart options"
+                                                                aria-expanded={streamingExportMenuOpen}
+                                                            >
+                                                                <MoreVertical size={14} />
+                                                            </button>
+                                                            {streamingExportMenuOpen && (
+                                                                <div role="menu" className="chat-chart__menu-dropdown">
+                                                                    <button type="button" role="menuitem" className="chat-chart__menu-item" onClick={() => handleStreamingChartExport('png')}>
+                                                                        <Download size={12} />
+                                                                        Download PNG
+                                                                    </button>
+                                                                    <button type="button" role="menuitem" className="chat-chart__menu-item" onClick={() => handleStreamingChartExport('svg')}>
+                                                                        <Download size={12} />
+                                                                        Download SVG
+                                                                    </button>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <div style={{ height: '300px', padding: '4px 0' }}>
+                                                        <ChartRenderer
+                                                            data={streamingChartConfig.data}
+                                                            layout={{
+                                                                ...streamingChartConfig.layout,
+                                                                paper_bgcolor: 'transparent',
+                                                                plot_bgcolor: 'transparent',
+                                                                font: { color: 'var(--text-secondary, #6C6E79)', size: 11 },
+                                                                margin: { t: 20, b: 50, l: 50, r: 12 },
+                                                                height: 290,
+                                                                xaxis: { ...(streamingChartConfig.layout?.xaxis || {}), gridcolor: 'rgba(255,255,255,0.06)' },
+                                                                yaxis: { ...(streamingChartConfig.layout?.yaxis || {}), gridcolor: 'rgba(255,255,255,0.06)' },
+                                                            }}
+                                                            config={{ displayModeBar: false, responsive: true }}
+                                                            componentId="streaming-chat-chart"
+                                                            exportName={streamingChartConfig.layout?.title?.text || streamingChartConfig.layout?.title || 'chart'}
+                                                        />
+                                                    </div>
+                                                </div>
                                             )}
                                         </div>
                                     </div>

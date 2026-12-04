@@ -98,7 +98,7 @@ const DataPanel = ({ columns, encoding, onUpdateEncoding }) => {
                         return (
                             <div key={group} className="mb-8 first:mt-2 last:mb-0">
                                 <div className="px-2 mb-3 flex items-center justify-between group/header">
-                                    <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-[0.25em]">
+                                    <span className="text-[10px] font-bold text-muted uppercase tracking-[0.25em]">
                                         {group}
                                     </span>
                                     <div className="px-1.5 py-0.5 rounded-md bg-secondary/30 text-[9px] font-black text-secondary shadow-inner">

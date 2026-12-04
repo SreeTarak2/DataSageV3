@@ -899,7 +899,7 @@ def _hydrate_bar(df, config):
             df, bin_order_map = result
 
     group_col = _resolve_group_by(config)
-    if group_col and group_col in df.columns:
+    if group_col and group_col in df.columns and group_col != x:
         return _build_grouped_bar_traces(df, x, y, group_col, config)
 
     try:
@@ -972,7 +972,7 @@ def _hydrate_line(df, config):
     x, y = config.columns[0], config.columns[1]
 
     group_col = _resolve_group_by(config)
-    if group_col and group_col in df.columns:
+    if group_col and group_col in df.columns and group_col != x:
         return _build_multi_line_traces(df, x, y, group_col, config, MAX_LINE_POINTS)
 
     # Auto-bin continuous numeric x (e.g. sleep_duration, study_time) → readable intervals
@@ -1496,6 +1496,8 @@ def _hydrate_grouped_bar(df, config):
     x_col = config.columns[0]
     y_col = config.columns[1]
     group_col = _resolve_group_by(config)
+    if group_col == x_col:
+        group_col = None
 
     # Multi-metric mode: columns = [x, metric1, metric2, metric3, ...]
     # Used when LLM wants to compare multiple y-metrics side-by-side (e.g. Math+Reading+Writing)
@@ -1548,6 +1550,8 @@ def _hydrate_stacked_bar(df, config):
     x_col = config.columns[0]
     y_col = config.columns[1]
     group_col = _resolve_group_by(config)
+    if group_col == x_col:
+        group_col = None
     if not group_col or group_col not in df.columns:
         logger.warning(
             f"stacked_bar: no valid group_by (config.group_by={config.group_by}), "

@@ -122,12 +122,12 @@ const QueryHistoryDrawer = ({
       case 'failed':
         return { icon: XCircle, color: 'text-rose-400', bg: 'bg-rose-500/[0.08]' };
       case 'cancelled':
-        return { icon: Ban, color: 'text-zinc-400', bg: 'bg-zinc-500/[0.08]' };
+        return { icon: Ban, color: 'text-secondary', bg: 'bg-zinc-500/[0.08]' };
       case 'running':
       case 'queued':
         return { icon: Loader2, color: 'text-amber-400', bg: 'bg-amber-500/[0.08]', spin: true };
       default:
-        return { icon: AlertCircle, color: 'text-zinc-400', bg: 'bg-zinc-500/[0.08]' };
+        return { icon: AlertCircle, color: 'text-secondary', bg: 'bg-zinc-500/[0.08]' };
     }
   };
 
@@ -149,7 +149,7 @@ const QueryHistoryDrawer = ({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
             onClick={onClose}
-            className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm"
+            className="fixed inset-0 z-40 bg-[var(--bg-overlay)] backdrop-blur-sm"
           />
 
           {/* Drawer Panel */}

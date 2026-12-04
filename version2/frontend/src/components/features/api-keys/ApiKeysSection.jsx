@@ -23,6 +23,8 @@ import OpenAI from "@lobehub/icons/es/OpenAI";
 import Anthropic from "@lobehub/icons/es/Anthropic";
 import DeepSeek from "@lobehub/icons/es/DeepSeek";
 import Gemini from "@lobehub/icons/es/Gemini";
+import Mistral from "@lobehub/icons/es/Mistral";
+import Zhipu from "@lobehub/icons/es/Zhipu";
 
 void motion;
 
@@ -34,7 +36,7 @@ const selectCls =
   "h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)]/50 px-3 text-[14px] text-[var(--text-primary)] outline-none transition-all focus:border-[var(--accent-primary)] focus:ring-1 focus:ring-[var(--accent-primary)] appearance-none cursor-pointer";
 
 const btnPrimary =
-  "inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] px-4 py-2 text-[13px] font-medium text-white transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 h-9";
+  "inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent-primary)] px-4 py-2 text-[13px] font-medium text-header transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 h-9";
 
 const btnSecondary =
   "inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-2 text-[13px] font-medium text-[var(--text-primary)] transition-all hover:bg-[var(--bg-active)] h-9";
@@ -42,19 +44,14 @@ const btnSecondary =
 const btnDanger =
   "inline-flex items-center justify-center gap-2 rounded-lg border border-rose-500/25 bg-rose-500/10 px-4 py-2 text-[13px] font-medium text-rose-400 transition-all hover:bg-rose-500/20 hover:border-rose-500/40 disabled:opacity-50 disabled:cursor-not-allowed h-9";
 
-/* ─── Provider config ─── */
-const PROVIDERS = [
-  { id: "openai", label: "OpenAI", color: "text-emerald-500", logo: "OpenAI" },
-  { id: "anthropic", label: "Anthropic", color: "text-amber-500", logo: "Claude" },
-  { id: "deepseek", label: "DeepSeek", color: "text-blue-500", logo: "DeepSeek" },
-  { id: "google", label: "Google", color: "text-purple-500", logo: "Gemini" },
-];
-
+/* ─── Provider icons ─── */
 const PROVIDER_ICON_MAP = {
   openai: OpenAI,
   anthropic: Anthropic,
   deepseek: DeepSeek,
   google: Gemini,
+  mistral: Mistral,
+  glm: Zhipu,
 };
 
 /* ─── Framer motion variants ─── */
@@ -125,7 +122,7 @@ const FormRow = ({ label, description, children, noBorder }) => (
 const ProviderIcon = ({ provider, size = "md" }) => {
   const IconComp = PROVIDER_ICON_MAP[provider];
   if (!IconComp) return <span>🔑</span>;
-  const sizeClass = size === "lg" ? "w-5 h-5" : "w-4.5 h-4.5";
+  const sizeClass = size === "lg" ? "w-5 h-5" : size === "sm" ? "w-3.5 h-3.5" : "w-4.5 h-4.5";
   return <IconComp className={sizeClass} />;
 };
 
@@ -136,6 +133,7 @@ const ProviderIcon = ({ provider, size = "md" }) => {
 const ApiKeysSection = () => {
   /* ── State ── */
   const [keys, setKeys] = useState([]);
+  const [providers, setProviders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -158,6 +156,25 @@ const ApiKeysSection = () => {
   // Validation state per key
   const [validatingKey, setValidatingKey] = useState(null);
   const [deletingKey, setDeletingKey] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    keysAPI.listProviders()
+      .then((res) => {
+        if (cancelled) return;
+        const available = res.data?.providers || [];
+        setProviders(available);
+        setSelectedProvider((current) =>
+          available.some((provider) => provider.id === current)
+            ? current
+            : (available[0]?.id || "")
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setProviders([]);
+      });
+    return () => { cancelled = true; };
+  }, []);
 
   /* ── Fetch keys on mount ── */
   const fetchKeys = useCallback(async () => {
@@ -255,7 +272,7 @@ const ApiKeysSection = () => {
       await keysAPI.createKey({
         provider: selectedProvider,
         api_key: apiKeyInput.trim(),
-        label: keyLabel.trim() || `${PROVIDERS.find((p) => p.id === selectedProvider)?.label || selectedProvider} API Key`,
+        label: keyLabel.trim() || `${providers.find((p) => p.id === selectedProvider)?.label || selectedProvider} API Key`,
         selected_models: selectedModels,
       });
       toast.success("API key saved successfully.");
@@ -359,10 +376,11 @@ const ApiKeysSection = () => {
               How BYOK Works
             </h3>
             <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed mt-1">
-              Add your API key from OpenAI, Anthropic, DeepSeek, or Google. The key is encrypted
-              and stored securely. When you ask a question or run analysis, the best model from
-              your selected set is automatically chosen for the task — chat uses a fast model,
-              analysis uses a reasoning model. Your key is never exposed to other users.
+              Add your API key from OpenAI, Anthropic, DeepSeek, Google, Mistral, or GLM (Z.ai).
+              The key is encrypted and stored securely. When you ask a question or run analysis,
+              the best model from your selected set is automatically chosen for the task — chat
+              uses a fast model, analysis uses a reasoning model. Your key is never exposed to
+              other users.
             </p>
           </div>
         </div>
@@ -398,7 +416,7 @@ const ApiKeysSection = () => {
           <div className="space-y-3">
             <AnimatePresence>
               {keys.map((key, idx) => {
-                const provider = PROVIDERS.find((p) => p.id === key.provider);
+                const provider = providers.find((p) => p.id === key.provider);
                 const isExpanded = expandedKey === key.id;
                 const isValidating = validatingKey === key.id;
 
@@ -450,7 +468,7 @@ const ApiKeysSection = () => {
                           </div>
                           <div className="flex items-center gap-2 mt-0.5">
                             <span className="text-[12px] text-[var(--text-secondary)]">
-                              {key.provider.charAt(0).toUpperCase() + key.provider.slice(1)}
+                              {provider?.label || key.provider.charAt(0).toUpperCase() + key.provider.slice(1)}
                             </span>
                             <span className="text-[10px] text-[var(--text-muted)]">·</span>
                             <span className="text-[12px] text-[var(--text-secondary)]">
@@ -620,8 +638,8 @@ const ApiKeysSection = () => {
             <label className="text-[13px] font-medium text-[var(--text-primary)] mb-2 block">
               Provider
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {PROVIDERS.map((p) => (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {providers.map((p) => (
                 <button
                   key={p.id}
                   type="button"
@@ -666,7 +684,7 @@ const ApiKeysSection = () => {
                   setAvailableModels([]);
                 }}
                 className={cn(inputCls, "pr-11 font-mono text-[13px]")}
-                placeholder={`sk-... (${PROVIDERS.find((p) => p.id === selectedProvider)?.label || selectedProvider} API key)`}
+                placeholder={`Paste your ${providers.find((p) => p.id === selectedProvider)?.label || selectedProvider} API key`}
               />
               <button
                 type="button"
@@ -756,25 +774,26 @@ const ApiKeysSection = () => {
                       key={model}
                       type="button"
                       onClick={() => toggleModel(model)}
+                      aria-pressed={isSelected}
                       className={cn(
-                        "inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-[12px] font-medium transition-all cursor-pointer",
+                        "inline-flex items-center gap-2 px-3 py-1.5 rounded-md border text-[12px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]",
                         isSelected
-                          ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]"
-                          : "border-[var(--border)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-active)] hover:text-[var(--text-primary)]"
+                          ? "border-[var(--accent-primary)]/30 bg-[var(--accent-primary)]/5 text-[var(--text-primary)] hover:bg-[var(--accent-primary)]/10 light:border-orange-200 light:bg-orange-50 light:text-orange-800 light:hover:bg-orange-100"
+                          : "border-[var(--border-hover)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-active)] hover:text-[var(--text-primary)] light:border-slate-300 light:bg-white light:text-slate-700 light:hover:border-slate-400 light:hover:bg-slate-50"
                       )}
                     >
-                      <span
-                        className={cn(
-                          "w-3.5 h-3.5 rounded border flex items-center justify-center transition-all",
-                          isSelected
-                            ? "bg-[var(--accent-primary)] border-[var(--accent-primary)]"
-                            : "border-[var(--border)] bg-transparent"
-                        )}
-                      >
-                        {isSelected && (
-                          <CheckCircle className="w-3 h-3 text-white" />
-                        )}
-                      </span>
+                      {isSelected ? (
+                        <span className="w-3.5 h-3.5 rounded-sm border border-[var(--accent-primary)] bg-[var(--accent-primary)] flex items-center justify-center transition-all light:bg-orange-600 light:border-orange-600">
+                          <CheckCircle className="w-3 h-3 text-header" />
+                        </span>
+                      ) : (
+                        <span
+                          className="inline-flex w-3.5 h-3.5 shrink-0 items-center justify-center opacity-75 grayscale"
+                          aria-hidden="true"
+                        >
+                          <ProviderIcon provider={selectedProvider} size="sm" />
+                        </span>
+                      )}
                       {model}
                     </button>
                   );

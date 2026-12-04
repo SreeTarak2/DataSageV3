@@ -86,8 +86,18 @@ class AuthService:
 
     async def get_user_from_token(self, token: str) -> Optional[dict]:
         """Decode JWT token and return user - for WebSocket auth"""
+        if not token:
+            return None
+        # HttpOnly `access_token` cookie is stored as "Bearer <jwt>" (and may
+        # be wrapped in quotes by cookie serialization); strip both so
+        # cookie-authenticated WebSockets decode the raw JWT cleanly.
+        raw_token = token.strip().strip('"').strip("'")
+        if raw_token.lower().startswith("bearer "):
+            raw_token = raw_token[7:].strip()
+        if not raw_token:
+            return None
         try:
-            payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+            payload = jwt.decode(raw_token, SECRET_KEY, algorithms=[ALGORITHM])
             user_id: str = payload.get("sub")
             if user_id is None:
                 return None
@@ -790,4 +800,16 @@ auth_service = AuthService()
 async def get_current_user(
     token: str = Depends(get_token_from_request),
 ) -> dict:
-    return await auth_service.get_current_user(token)
+    user = await auth_service.get_current_user(token)
+
+    # Bind the user to the request context so BYOK keys are used for every
+    # LLM call made while serving this request — including services that
+    # don't take a user_id parameter.
+    try:
+        from llm.router import set_current_llm_user
+
+        set_current_llm_user(user["id"])
+    except Exception:  # never block authentication on context wiring
+        pass
+
+    return user

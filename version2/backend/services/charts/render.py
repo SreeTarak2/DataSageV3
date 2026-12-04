@@ -45,8 +45,10 @@ class ChartRenderer:
 
         layout = self._build_layout(chart_type, title, theme)
 
-        # Smart y-axis range for bar/grouped_bar: zoom in when spread is narrow
-        if chart_type in ("bar", "grouped_bar", "stacked_bar") and traces:
+        # Smart y-axis range: only for continuous charts. Bars must keep a
+        # zero baseline, otherwise small differences look like huge swings
+        # and the bars themselves get clipped by a zoomed range.
+        if chart_type in ("line", "area", "scatter", "multi_line") and traces:
             all_y = []
             for tr in traces:
                 raw = tr.get("y") or []

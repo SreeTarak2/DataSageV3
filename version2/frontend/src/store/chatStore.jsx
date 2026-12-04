@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { aiAPI, chatAPI } from '../services/api';
+import { broadcast, onCrossTabMessage } from '../lib/crossTabSync';
 /**
  * Extract text content from potentially JSON-formatted LLM responses.
  * Handles: { "response": "..." }, partial JSON, malformed streaming responses.
@@ -106,7 +107,7 @@ const useChatStore = create(
         streamingContent: state.streamingContent + token
       })),
 
-      finishStreaming: (fullContent, chartConfig = null, sql = null, insights = [], dataSummary = '', resultTable = null, followUpSuggestions = [], showFollowUpSuggestions = false, renderIntent = null, thinkingSteps = []) => {
+      finishStreaming: (fullContent, chartConfig = null, sql = null, insights = [], dataSummary = '', resultTable = null, followUpSuggestions = [], showFollowUpSuggestions = false, renderIntent = null, thinkingSteps = [], showWork = null) => {
         const state = get();
         const { currentConversationId, streamingMessageId } = state;
 
@@ -130,6 +131,7 @@ const useChatStore = create(
           // Agentic render intent: controls which blocks are shown in the UI
           render_intent: renderIntent || null,
           thinking_steps: thinkingSteps,
+          show_work: showWork,
           timestamp: new Date().toISOString(),
         };
 
@@ -372,13 +374,35 @@ const useChatStore = create(
               datasetId: conv.dataset_id,
               datasetName: conv.dataset_name,
               title: conv.title || null,
+              // Slim list: bodies load on open (hydrateConversationCharts)
               messages: messages,
+              messageCount: conv.message_count ?? messages.length,
+              firstUserMessage: conv.first_user_message || null,
+              lastMessage: conv.last_message || null,
               createdAt: conv.created_at,
               updatedAt: conv.updated_at || conv.created_at
             };
           });
 
-          set({ conversations, loading: false });
+          // Merge over existing state: never wipe message bodies/charts of a
+          // conversation the user has open (slim list has no bodies).
+          set((state) => {
+            const merged = { ...state.conversations };
+            for (const [id, conv] of Object.entries(conversations)) {
+              const existing = state.conversations[id];
+              merged[id] = {
+                ...conv,
+                messages: existing?.messages?.length ? existing.messages : conv.messages,
+                ...(existing?.messages?.length
+                  ? {
+                      firstUserMessage: existing.firstUserMessage ?? conv.firstUserMessage,
+                      lastMessage: existing.lastMessage ?? conv.lastMessage,
+                    }
+                  : {}),
+              };
+            }
+            return { conversations: merged, loading: false };
+          });
           return conversations;
         } catch (error) {
           console.error('Failed to load conversations:', error);
@@ -409,7 +433,13 @@ const useChatStore = create(
       // options.skipUserMessage = true when the caller already added the user message to the
       // conversation (e.g. ChatPage pre-appends it for instant UI feedback before calling here).
       sendMessage: async (message, datasetId, conversationId = null, options = {}) => {
-        const { skipUserMessage = false } = options;
+        const {
+          skipUserMessage = false,
+          mode = null,
+          provider = null,
+          model = null,
+          reasoningEffort = null,
+        } = options;
         set({ loading: true, error: null });
 
         // Get or create conversation (use temporary ID if new)
@@ -448,7 +478,12 @@ const useChatStore = create(
             ? currentConvId
             : (isBackendConversationId(conversationId) ? conversationId : null);
 
-          const response = await aiAPI.processChat(datasetId, message, persistedConversationId);
+          const response = await aiAPI.processChat(datasetId, message, persistedConversationId, {
+            mode,
+            provider,
+            model,
+            reasoningEffort,
+          });
 
           // Backend returns: { response, chart_config, conversation_id }
           const backendConvId = response.data.conversation_id;
@@ -662,6 +697,80 @@ const useChatStore = create(
         return get().conversations[conversationId] || null;
       },
 
+      // Re-fetch one conversation from the backend and merge heavy fields
+      // (chart_config, result_table, show_work) back into the stored messages.
+      // localStorage persistence strips these (50-200KB per message), so after
+      // a page refresh charts would vanish without this hydration pass.
+      hydrateConversationCharts: async (conversationId) => {
+        if (!conversationId) return;
+        try {
+          const response = await chatAPI.getConversation(conversationId);
+          const conv = response.data?.conversation || response.data;
+          if (!conv || !Array.isArray(conv.messages)) return;
+          set((state) => {
+            const existing = state.conversations[conversationId];
+            const byId = {};
+            conv.messages.forEach((m, idx) => {
+              byId[m.id || `msg_${conversationId}_${idx}`] = m;
+            });
+            // Slim list / fresh open: no local messages yet — populate fully.
+            if (!existing || !existing.messages?.length) {
+              const messages = (conv.messages || []).map((msg, idx) => ({
+                id: msg.id || `msg_${conversationId}_${idx}`,
+                role: msg.role === 'ai' ? 'assistant' : msg.role,
+                content: msg.role !== 'user' ? extractTextFromResponse(msg.content) : msg.content,
+                chart_config: msg.chart_config || null,
+                result_table: msg.result_table || null,
+                follow_up_suggestions: msg.follow_up_suggestions || [],
+                show_follow_up_suggestions: msg.show_follow_up_suggestions || false,
+                sql: msg.sql || null,
+                technical_details: msg.technical_details || null,
+                show_work: msg.show_work || null,
+                render_intent: msg.render_intent || null,
+                timestamp: msg.timestamp || conv.created_at,
+              }));
+              return {
+                conversations: {
+                  ...state.conversations,
+                  [conversationId]: {
+                    id: conv._id,
+                    datasetId: conv.dataset_id,
+                    datasetName: conv.dataset_name,
+                    title: conv.title || null,
+                    messages,
+                    messageCount: conv.message_count ?? messages.length,
+                    firstUserMessage: conv.first_user_message || null,
+                    lastMessage: conv.last_message || null,
+                    createdAt: conv.created_at,
+                    updatedAt: conv.updated_at || conv.created_at,
+                  },
+                },
+              };
+            }
+            // Refresh case: local messages exist but heavy fields were stripped
+            // from localStorage — merge them back without touching content.
+            const messages = existing.messages.map((m) => {
+              const full = byId[m.id];
+              if (!full) return m;
+              return {
+                ...m,
+                chart_config: full.chart_config || m.chart_config || null,
+                result_table: full.result_table || m.result_table || null,
+                show_work: full.show_work || m.show_work || null,
+              };
+            });
+            return {
+              conversations: {
+                ...state.conversations,
+                [conversationId]: { ...existing, messages },
+              },
+            };
+          });
+        } catch {
+          // non-fatal — charts just stay hidden for this session
+        }
+      },
+
       // Get all conversations for a dataset
       getDatasetConversations: (datasetId) => {
         const conversations = get().conversations;
@@ -696,5 +805,97 @@ const useChatStore = create(
       },
     }
   ));
+
+// ── Cross-tab sync (BroadcastChannel) ──────────────────────────────────
+// When this tab mutates conversations (send, stream finish, edit, rerun,
+// hydrate, create, delete), broadcast the changed conversations so other
+// open tabs apply them live. `applyingRemote` suppresses re-broadcast while
+// applying a remote update, so A→B→A echo loops can't happen.
+let applyingRemote = false;
+
+const pickConvMeta = (conv) => ({
+  id: conv.id,
+  datasetId: conv.datasetId,
+  datasetName: conv.datasetName || null,
+  title: conv.title || null,
+  messageCount: conv.messageCount ?? (conv.messages ? conv.messages.length : 0),
+  firstUserMessage: conv.firstUserMessage || null,
+  lastMessage: conv.lastMessage || null,
+  createdAt: conv.createdAt,
+  updatedAt: conv.updatedAt || conv.createdAt,
+});
+
+useChatStore.subscribe((state, prevState) => {
+  if (applyingRemote) return;
+  if (state.conversations === prevState.conversations) return;
+
+  const next = state.conversations;
+  const prev = prevState.conversations;
+  for (const id of Object.keys(next)) {
+    if (next[id] !== prev[id]) {
+      const conv = next[id];
+      broadcast('conv-update', { ...pickConvMeta(conv), messages: conv.messages || [] });
+    }
+  }
+  for (const id of Object.keys(prev)) {
+    if (!next[id]) broadcast('conv-deleted', { id });
+  }
+});
+
+onCrossTabMessage((msg) => {
+  if (!msg || !msg.payload) return;
+
+  if (msg.type === 'conv-update') {
+    const { id, messages, ...meta } = msg.payload;
+    if (!id || !Array.isArray(messages)) return;
+    applyingRemote = true;
+    try {
+      useChatStore.setState((state) => {
+        const existing = state.conversations[id];
+        const localMsgs = existing?.messages || [];
+        // No-op if we already have exactly these messages
+        if (
+          localMsgs.length === messages.length &&
+          localMsgs.every((m, i) => m.id === messages[i]?.id)
+        ) {
+          return state;
+        }
+        // If we're ahead of the sender (local has messages they don't),
+        // merge by id instead of rolling back.
+        let mergedMessages = messages;
+        if (localMsgs.length > messages.length) {
+          const remoteIds = new Set(messages.map((m) => m.id));
+          mergedMessages = [...messages, ...localMsgs.filter((m) => !remoteIds.has(m.id))];
+        }
+        return {
+          conversations: {
+            ...state.conversations,
+            [id]: { ...(existing || {}), ...meta, id, messages: mergedMessages },
+          },
+        };
+      });
+    } finally {
+      applyingRemote = false;
+    }
+  } else if (msg.type === 'conv-deleted') {
+    const { id } = msg.payload;
+    if (!id) return;
+    applyingRemote = true;
+    try {
+      useChatStore.setState((state) => {
+        if (!state.conversations[id]) return state;
+        const conversations = { ...state.conversations };
+        delete conversations[id];
+        return {
+          conversations,
+          currentConversationId:
+            state.currentConversationId === id ? null : state.currentConversationId,
+        };
+      });
+    } finally {
+      applyingRemote = false;
+    }
+  }
+});
 
 export default useChatStore;

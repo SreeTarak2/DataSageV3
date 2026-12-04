@@ -16,7 +16,6 @@ import {
   Radar,
   ScanSearch,
   ShieldCheck,
-  Sparkles,
   Table2,
 } from 'lucide-react';
 import { cn } from "../../../lib/utils";
@@ -414,7 +413,7 @@ const SetupModeView = ({
         <Benefit icon={ScanSearch} title="Discover schemas" text="Read tables, columns, and types without manual mapping." />
         <Benefit icon={GitBranch} title="Detect relationships" text="Identify keys and useful join paths for analysis." />
         <Benefit icon={Layers3} title="Generate metadata" text="Create names, descriptions, and column context." />
-        <Benefit icon={Sparkles} title="Build understanding" text="Prepare the source for natural language reasoning." />
+        <Benefit icon={Radar} title="Build understanding" text="Prepare the source for natural language reasoning." />
         <Benefit icon={ShieldCheck} title="Stay controlled" text="Use read-only access with encrypted credentials." />
       </section>
     </div>

@@ -17,6 +17,7 @@ from collections.abc import AsyncGenerator
 from typing import Any, Optional
 
 import httpx
+from llm.providers.types import ProviderResult
 
 logger = logging.getLogger(__name__)
 
@@ -129,17 +130,20 @@ async def call(
         # Extract text from candidates[].content.parts[].text
         candidates = data.get("candidates", [])
         if not candidates:
-            return ""
+            return ProviderResult.from_usage("", data.get("usageMetadata"))
 
         parts = candidates[0].get("content", {}).get("parts", [])
         content = "".join(part.get("text", "") for part in parts)
 
         if expect_json:
             try:
-                return json.loads(content)
-            except json.JSONDecodeError:
-                return {"error": "json_parse_failed", "raw": content[:500]}
-        return (content or "").strip()
+                parsed = json.loads(content)
+                return ProviderResult.from_usage(parsed, data.get("usageMetadata"))
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"Google returned invalid JSON: {content[:200]}"
+                ) from exc
+        return ProviderResult.from_usage((content or "").strip(), data.get("usageMetadata"))
 
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
@@ -188,6 +192,7 @@ async def call_streaming(
         }
 
     full_response = ""
+    reported_usage = None
 
     try:
         async with client.stream("POST", url, json=payload) as resp:
@@ -203,13 +208,28 @@ async def call_streaming(
                     data_str = line[6:]
                     try:
                         data = json.loads(data_str)
+                        usage = data.get("usageMetadata")
+                        if usage:
+                            normalized_usage = ProviderResult.from_usage(None, usage)
+                            reported_usage = {
+                                "input_tokens": normalized_usage.input_tokens,
+                                "output_tokens": normalized_usage.output_tokens,
+                                "cost_usd": normalized_usage.cost_usd,
+                            }
 
                         # Check for finish reason (stream complete)
                         candidates = data.get("candidates", [])
                         if candidates:
                             finish = candidates[0].get("finishReason")
                             if finish:
-                                yield {"type": "done", "full_response": full_response}
+                                if full_response:
+                                    yield {
+                                        "type": "done",
+                                        "full_response": full_response,
+                                        "usage": reported_usage,
+                                    }
+                                else:
+                                    yield {"type": "error", "content": "Google returned an empty response"}
                                 return
 
                             # Extract text from parts
@@ -225,7 +245,13 @@ async def call_streaming(
 
             # Stream ended without finishReason
             if full_response:
-                yield {"type": "done", "full_response": full_response}
+                yield {
+                    "type": "done",
+                    "full_response": full_response,
+                    "usage": reported_usage,
+                }
+            else:
+                yield {"type": "error", "content": "Google stream ended without a response"}
 
     except httpx.TimeoutException:
         yield {"type": "error", "content": "Gemini request timed out"}

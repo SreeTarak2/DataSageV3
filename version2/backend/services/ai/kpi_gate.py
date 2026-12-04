@@ -61,8 +61,10 @@ def _passes_gate(
         category = profile.business_category
 
     # Gate 5: Non-redundancy (boosted slots for business-defined)
-    max_allowed = {"revenue": 2, "cost": 2, "users": 1, "churn_risk": 1}
-    max_per = max_allowed.get(category, 1)
+    # Two slots per category keeps related metrics (e.g. several survey
+    # scores) visible without flooding the strip with near-duplicates.
+    max_allowed = {"revenue": 2, "cost": 2, "users": 2, "churn_risk": 1}
+    max_per = max_allowed.get(category, 2)
     if is_business_defined:
         max_per = max(max_per + 1, 3)
     count = selected_categories.get(category, 0)

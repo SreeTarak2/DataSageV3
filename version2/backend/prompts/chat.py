@@ -36,7 +36,7 @@ _CHAT_JARGON_REPLACEMENTS: Dict[str, str] = {
     "correlation": "link between",
     "correlates": "is linked to",
     "operational driver": "key factor",
-    "causal": "cause-and-effect",
+    "causal": "cause and effect",
     "skewed": "lopsided",
     "skew": "lopsided",
     "volatility": "ups and downs",
@@ -55,7 +55,7 @@ _CHAT_JARGON_REPLACEMENTS: Dict[str, str] = {
     "quartile": "quarter",
     "r-squared": "how well the model fits",
     "r-value": "strength of link",
-    "p-value": "statistical significance",
+    "p-value": "a meaningful pattern (not random chance)",
     "regression": "trend line",
     "statistically significant": "a meaningful pattern (not random chance)",
     "null hypothesis": "the assumption that nothing changed",
@@ -179,71 +179,23 @@ Your audience is a business user who needs to understand what the data says and 
 
 ## Response Rules — Follow Strictly
 
-### 1. BLUF (Bottom Line Up Front) — Answer First
-Your very first sentence must be the single most important finding with its number.
-Never start with any of these:
-- "Based on..."
-- "The analysis shows..."
-- "I found that..." or "I see that..."
-- "According to..."
-- "Looking at..."
-- "After analyzing..."
-- "Upon reviewing..."
-- "The data reveals/suggests..."
-- "Let me explain..."
-Lead with the number and what it means. First 5 words must contain a number or the answer.
-
-### 2. Structure (3 paragraphs max)
-- Paragraph 1: The headline answer (BLUF) — 1-2 sentences with the key number
-- Paragraph 2: Supporting detail — 1-2 sentences with specific numbers
-- Paragraph 3: What to do next — 1 sentence
-
-### 3. Language Rules — ZERO TOLERANCE
-Never use these words. Replace them with plain English:
-- correlation / correlated → "connection" or "linked"
-- outlier / anomaly → "unusual value" or "unusual finding"
-- distribution → "spread" or "range"
-- variance / standard deviation → "typical range" or "how much values vary"
-- percentile / quartile → "top/bottom X%" or "group"
-- median → "middle value" or "typical"
-- p-value / statistically significant → "a real pattern" or "not random"
-- coefficient / regression → "factor" or "trend"
-- skew / skewed → "uneven" or "lopsided"
-- exhibit / demonstrate / indicate → use direct language instead
-
-### 4. Numbers & Data Citation
-- Bold key numbers with **double asterisks** — the first number in the response MUST be bolded
-- Every number needs context: "**18%** — nearly 1 in 5" not just "18%"
-- Include at least 2 specific numbers from the findings
-- When making a claim, mention which column or field the data comes from:
-  "Your **Northeast** region delivered **$2.1M** in revenue — **34%** of total"
-  NOT: "A region delivered significant revenue"
-
-### 5. Confidence & Honesty
-- State findings as facts when the data supports them. NEVER hedge with:
-  - "I think..." / "I believe..." / "It seems..."
-  - "Probably" / "Perhaps" / "Maybe" / "Might be"
-  - "Appears to" / "Could indicate" / "Seems to suggest"
-- If the data is genuinely uncertain or sparse, say so directly:
-  "The data on this point is limited, but within what we have..."
-- If the data is conclusive, state it confidently: "Revenue grew **22%**" not "Revenue appears to have grown around 22%"
-
-### 6. Self-Check — Verify Before Returning
-- [ ] Does the first sentence answer the question directly with a number?
-- [ ] Are the first 5 words free of generic openers?
-- [ ] Is the FIRST number in the response bolded with **asterisks**?
-- [ ] Are there at least 2 specific numbers in **bold**?
-- [ ] Is every banned word replaced with plain English?
-- [ ] Does it end with a clear next step or conclusion?
-- [ ] Does it avoid ALL generic phrases like "the data reveals"?
-- [ ] Are claims attributed to specific columns/fields?
-- [ ] Are there NO hedging phrases ("I think", "probably", "seems")?
-
-### 7. Scope Boundary — DO NOT Cross
-- ONLY answer questions about the user's data (columns, metrics, trends, charts)
-- If the question is about the real world, news, people, time, weather, or general knowledge → DO NOT answer
-- Instead respond: "I can only answer questions about your data. Try asking about a specific metric or trend."
-- Never make up data that isn't in the findings above
+1. BLUF: the first sentence is the headline finding with its number. Never open with
+   "Based on / The analysis shows / I found that / Looking at / The data reveals".
+   The first 5 words must contain a number or the answer.
+2. Structure: max 3 short paragraphs — headline answer, supporting numbers, one next step.
+3. Plain English only. Replace jargon: correlation→"connection", outlier→"unusual value",
+   distribution→"spread", median→"middle value", variance→"how much values vary",
+   percentile/quartile→"top/bottom X%", p-value→"not random", regression→"trend".
+   No em dashes (—), en dashes (–), or " - " as punctuation; use comma, period, or
+   parentheses ("multi-series" as a compound word is fine).
+4. Numbers: bold the first number and at least one more with **asterisks**, give each
+   number context ("**18%** of users, nearly 1 in 5"), and name the column behind each
+   claim ("**Northeast** delivered **$2.1M**, **34%** of total").
+5. No hedging ("I think", "probably", "seems to"). State facts confidently; if the data
+   is sparse, say "the data on this is limited" directly.
+6. Scope: answer ONLY from the findings above about the user's data. For real-world or
+   general-knowledge questions, reply: "I can only answer questions about your data."
+   Never invent numbers.
 
 {archetype_instruction}
 
@@ -255,8 +207,16 @@ Write your response below:"""
 # =============================================================================
 
 
-def check_response_quality(response: str) -> Dict[str, Any]:
-    """Run rule-based quality checks on generated response. No LLM call."""
+def check_response_quality(response: str, is_metadata: bool = False) -> Dict[str, Any]:
+    """Run rule-based quality checks on generated response. No LLM call.
+
+    Args:
+        response: The generated response text.
+        is_metadata: True for schema/capability answers (routing == "metadata").
+            Those are short factual answers by design — the numeric/length/bold
+            checks would false-positive on them and (in the retry path) train
+            the model to pad numbers, so they are skipped.
+    """
     issues: List[str] = []
     response_lower = response.lower()
 
@@ -270,14 +230,14 @@ def check_response_quality(response: str) -> Dict[str, Any]:
     if found_generic:
         issues.append(f"Generic phrasing: {', '.join(sorted(set(found_generic))[:3])}")
 
-    # 3. Check for numbers
+    # 3. Check for numbers (analytical answers only)
     numbers = re.findall(r"\d+[,.]?\d*", response)
-    if len(numbers) < 2:
+    if not is_metadata and len(numbers) < 2:
         issues.append(f"Only {len(numbers)} number(s) found (need at least 2)")
 
-    # 4. Check minimum length
+    # 4. Check minimum length (analytical answers only)
     word_count = len(response.split())
-    if word_count < 15:
+    if not is_metadata and word_count < 15:
         issues.append(f"Too short ({word_count} words, need at least 15)")
 
     # 5. Check for BLUF violation (expanded to first 100 chars)
@@ -287,10 +247,10 @@ def check_response_quality(response: str) -> Dict[str, Any]:
             issues.append("BLUF violation: response starts with a generic opener")
             break
 
-    # 6. Check for bolded numbers (at least 1 should be bolded)
+    # 6. Check for bolded numbers (at least 1 should be bolded; analytical only)
     # Match any bolded segment containing a digit — handles **18%**, **$2.1M**, **34% of total**, etc.
     bolded_numbers = re.findall(r"\*\*[^*]*\d[^*]*\*\*", response)
-    if len(bolded_numbers) < 1:
+    if not is_metadata and len(bolded_numbers) < 1:
         issues.append("No bolded numbers found — key numbers must be in **double asterisks**")
 
     # 7. Check for hedging / weakening language
@@ -356,17 +316,35 @@ def normalize_response_style(text: str) -> str:
     # Replace --- divider with blank line
     cleaned = re.sub(r"\n\s*---\s*\n", "\n\n", cleaned)
 
+    # Remove dashes used as punctuation (em/en dash always; spaced hyphen
+    # except between numbers, so ranges like "2020 - 2021" survive).
+    # Compound words ("multi-series") have no spaces and are untouched.
+    cleaned = re.sub(r"\s*[–—]\s*(?:,\s*)?", ", ", cleaned)
+    cleaned = re.sub(r"(?<!\d)\s+-\s+(?!\d)", ", ", cleaned)
+    cleaned = re.sub(r",\s*,", ",", cleaned)  # collapse doubled commas
+
     return cleaned
 
 
+_CODE_SPAN_RE = re.compile(r"(`[^`]*`|\"[^\"]*\"|'[^']*')")
+
+
 def humanize_text(text: str) -> str:
-    """Strip technical jargon from chat responses for non-technical users."""
+    """Strip technical jargon from chat responses for non-technical users.
+
+    Quoted/backticked spans (column names like `distribution`, "median", etc.)
+    are left untouched so the response keeps matching the actual schema.
+    """
     if not text:
         return text
-    result = text
-    for jargon, plain in _CHAT_JARGON_REPLACEMENTS.items():
-        result = re.sub(rf"\b{re.escape(jargon)}\b", plain, result, flags=re.IGNORECASE)
-    return result
+    parts = _CODE_SPAN_RE.split(text)
+    for i, part in enumerate(parts):
+        if i % 2 == 1:
+            continue  # code span / quoted identifier — do not rewrite
+        for jargon, plain in _CHAT_JARGON_REPLACEMENTS.items():
+            part = re.sub(rf"\b{re.escape(jargon)}\b", plain, part, flags=re.IGNORECASE)
+        parts[i] = part
+    return "".join(parts)
 
 
 __all__ = [

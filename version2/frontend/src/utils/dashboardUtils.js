@@ -129,12 +129,16 @@ const normalizeComponent = (component = {}, availableColumns = []) => {
       c.config.columns = availableColumns.length > 0 ? [availableColumns[0]] : ['category', 'value'];
     }
     
-    c.config.group_by = c.config.group_by || c.config.columns[0];
     c.config.aggregation = c.config.aggregation || 'mean';
     
     // Validate group_by column exists
-    if (availableColumns.length > 0 && !availableColumns.includes(c.config.group_by)) {
-      c.config.group_by = c.config.columns[0] || availableColumns[0];
+    if (
+      c.config.group_by &&
+      typeof c.config.group_by === 'string' &&
+      availableColumns.length > 0 &&
+      !availableColumns.includes(c.config.group_by)
+    ) {
+      c.config.group_by = null;
     }
   }
 

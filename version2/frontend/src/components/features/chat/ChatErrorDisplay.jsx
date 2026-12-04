@@ -71,8 +71,8 @@ const ERROR_CONFIGS = {
     icon: AlertCircle,
     title: "Something Went Wrong",
     color: "slate",
-    background: "bg-gray-50",
-    border: "border-gray-200",
+    background: "bg-primary",
+    border: "border-border",
     iconColor: "text-gray-700",
     suggestions: [
       "Try rephrasing your question",

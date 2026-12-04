@@ -19,3 +19,16 @@ async def get_user_memory_debug(workspace_id: str, user_id: str):
         "mappings": [m.model_dump() for m in mappings],
         "recent_events": [e.model_dump() for e in events],
     }
+
+
+@router.get("/api/debug/metrics/data-agent")
+async def get_data_agent_metrics():
+    """Point-in-time L0-L5 data-agent product metrics (in-memory counters).
+
+    L1/L2 answer reliability (sql_ok vs repaired/fallback/failed) and L3
+    journey orchestration (derived vs autorun next questions, journey cells,
+    unverified beliefs skipped). Resets on process restart.
+    """
+    from services.metrics.data_agent_levels import snapshot
+
+    return {"data_agent": snapshot()}

@@ -2,7 +2,8 @@ import React, { useState, useCallback, useEffect, useMemo, useRef, Component } f
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BarChart3, Layers, AlertCircle, RefreshCw, Loader2, HelpCircle,
-  ChevronDown, ChevronUp, Sparkles, Lightbulb, Filter, ShieldAlert
+  ChevronDown, ChevronUp, Lightbulb, Filter, ShieldAlert, Grid,
+  MoreVertical, Square, Hexagon, X
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import ChartRenderer from './features/charts/ChartRenderer';
@@ -44,7 +45,7 @@ class KpiCardErrorBoundary extends Component {
           <AlertCircle className="w-5 h-5 text-red-500/60 mb-2" />
           <p className="text-xs text-red-400/80 text-center">
             {this.props.title || 'KPI card'}{' '}
-            <span className="text-white/30">encountered an error</span>
+            <span className="text-header/30">encountered an error</span>
           </p>
         </div>
       );
@@ -58,10 +59,10 @@ const MotionDiv = motion.div;
 const getChartHeight = (type, variant) => {
   // Height tuned for modern SaaS aesthetics, allowing more breathing room
   const fixedHeights = {
-    hero: 480,
-    featured: 420,
-    standard: 400,
-    compact: 360,
+    hero: 440,
+    featured: 380,
+    standard: 340,
+    compact: 300,
   };
   return fixedHeights[variant] || 400;
 };
@@ -123,6 +124,8 @@ const DashboardComponent = ({ component: initialComponent, variant, datasetData 
   const [chartExplanation, setChartExplanation] = useState(null);
   const [explanationLoading, setExplanationLoading] = useState(false);
   const [retryError, setRetryError] = useState(null);
+  const [brushMenuOpen, setBrushMenuOpen] = useState(false);
+  const brushMenuRef = useRef(null);
   const clickTimeout = useRef(null);
   const { colors } = useChartTheme();
   const { crossFilters, crossFilter, toggleFilter, setFilters, clearCrossFilter,
@@ -170,6 +173,46 @@ const DashboardComponent = ({ component: initialComponent, variant, datasetData 
   }, [initialComponent]);
 
   const chartType = component.config?.chart_type?.toLowerCase() || '';
+
+  // Brush (cross-filter selection) only applies to axis charts — hide the
+  // header ⋯ menu for pie/heatmap/scatter/etc.
+  const brushEligible = useMemo(() => (
+    ['bar', 'bar_chart', 'grouped_bar', 'stacked_bar', 'multi_bar',
+     'line', 'line_chart', 'multi_line', 'area', 'stacked_area',
+     'histogram', 'box', 'box_plot', 'violin'].includes(chartType)
+  ), [chartType]);
+
+  const handleBrushMenuAction = useCallback((mode) => {
+    setBrushMenuOpen(false);
+    window.dispatchEvent(new CustomEvent('chart-brush-action', {
+      detail: { chartId: component.id || kpiId, mode },
+    }));
+  }, [component.id, kpiId]);
+
+  useEffect(() => {
+    if (!brushMenuOpen) return;
+    const onDocMouseDown = (e) => {
+      if (brushMenuRef.current && !brushMenuRef.current.contains(e.target)) setBrushMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocMouseDown);
+    return () => document.removeEventListener('mousedown', onDocMouseDown);
+  }, [brushMenuOpen]);
+
+  // Plain-language provenance line: what is being aggregated, over what
+  // dimension. Keeps every chart self-explanatory and traceable.
+  const chartContext = useMemo(() => {
+    const cfg = component.config || {};
+    const cols = Array.isArray(cfg.columns) ? cfg.columns.filter(Boolean) : [];
+    if (cols.length === 0) return null;
+    const agg = String(cfg.aggregation || 'mean').toLowerCase();
+    // Technical provenance, not a repeat of the card title: shows exactly
+    // which aggregation ran over which columns.
+    if (agg === 'count') {
+      return cols.length > 1 ? `count by ${cols[0]}` : `count of ${cols[0]}`;
+    }
+    if (cols.length === 1) return `${agg}(${cols[0]})`;
+    return `${agg}(${cols[1]}) by ${cols[0]}`;
+  }, [component.config]);
 
   // The dimension this chart is grouped by — the field a cross-filter click
   // on this chart belongs to (config.group_by takes priority, else the x column).
@@ -619,7 +662,7 @@ const DashboardComponent = ({ component: initialComponent, variant, datasetData 
         <MotionDiv
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="relative overflow-hidden rounded-2xl flex flex-col transition-all duration-500 group"
+          className="relative overflow-hidden rounded-none flex flex-col transition-all duration-500 group"
           style={{
             background: colors.cardBg,
             border: `1px solid ${colors.border}`,
@@ -629,15 +672,20 @@ const DashboardComponent = ({ component: initialComponent, variant, datasetData 
           {/* Subtle top glare effect for glassmorphism feel */}
           <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-white/10 to-transparent z-20 pointer-events-none" />
 
-          {/* Card header */}
-          <div className="px-5 pt-4 pb-3 flex items-center justify-between gap-4 shrink-0 relative z-10">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="p-1.5 rounded-lg flex items-center justify-center shadow-sm" style={{ background: `${colors.primary}15`, border: `1px solid ${colors.primary}20` }}>
-                <BarChart3 className="w-3.5 h-3.5 shrink-0" style={{ color: colors.primary }} />
+          {/* Card header — left padding matches chart body px-2 (8) + grid left (36)
+              so the title sits flush with the plot's left edge / y-axis */}
+          <div className="pl-[44px] pr-4 pt-3.5 pb-2.5 flex items-start justify-between gap-3 shrink-0 relative z-10">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="min-w-0">
+                <h3 className="font-semibold text-[14px] leading-5 tracking-tight truncate" style={{ fontFamily: 'Inter, system-ui, sans-serif', color: colors.text }}>
+                  {component.title || 'Data Visualization'}
+                </h3>
+                {chartContext && (
+                  <p className="text-[11px] leading-4 truncate" style={{ color: colors.textMuted }}>
+                    {chartContext}
+                  </p>
+                )}
               </div>
-              <h3 className="font-semibold text-[15px] tracking-tight truncate" style={{ fontFamily: 'Inter, system-ui, sans-serif', color: colors.text }}>
-                {component.title || 'Data Visualization'}
-              </h3>
               {samplingInfo && (
                 <span
                   className="px-2 py-0.5 rounded-full text-[10px] font-medium whitespace-nowrap border shrink-0"
@@ -677,28 +725,68 @@ const DashboardComponent = ({ component: initialComponent, variant, datasetData 
               )}
             </div>
             
-            <button
-              onClick={handleExplainChart}
-              disabled={explanationLoading || !hasData}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-300 shrink-0 border"
-              style={{
-                background: explanationExpanded ? `${colors.primary}15` : 'transparent',
-                borderColor: explanationExpanded ? `${colors.primary}40` : colors.border,
-                color: explanationExpanded ? colors.primary : colors.textMuted,
-                opacity: !hasData ? 0.4 : 1,
-                boxShadow: explanationExpanded ? `0 0 12px ${colors.primary}20` : 'none'
-              }}
-              onMouseEnter={(e) => { if(!explanationExpanded && hasData) e.currentTarget.style.background = `${colors.text}08`; }}
-              onMouseLeave={(e) => { if(!explanationExpanded && hasData) e.currentTarget.style.background = 'transparent'; }}
-              title="Get AI insights for this visualization"
-            >
-              {explanationLoading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <HelpCircle className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-1.5 shrink-0">
+              {brushEligible && (
+                <div ref={brushMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setBrushMenuOpen((v) => !v)}
+                    title="Brush tools"
+                    aria-label="Brush tools"
+                    aria-expanded={brushMenuOpen}
+                    className="flex items-center justify-center w-7 h-7 rounded-lg text-xs font-medium transition-all duration-300"
+                    style={{ color: brushMenuOpen ? colors.primary : colors.textMuted }}
+                  >
+                    <MoreVertical className="w-3.5 h-3.5" />
+                  </button>
+                  {brushMenuOpen && (
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-8 z-30 min-w-[184px] rounded-lg border p-1"
+                      style={{ background: colors.cardBg, borderColor: colors.border, boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)' }}
+                    >
+                      {[
+                        { mode: 'rect', label: 'Rectangular select', Icon: Square },
+                        { mode: 'polygon', label: 'Polygon select', Icon: Hexagon },
+                        { mode: 'keep', label: 'Keep selections', Icon: Layers },
+                        { mode: 'clear', label: 'Clear selection', Icon: X },
+                      ].map(({ mode, label, Icon }) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => handleBrushMenuAction(mode)}
+                          onMouseEnter={(e) => { e.currentTarget.style.background = colors.hoverBg; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+                          className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-md text-xs text-left border-0"
+                          style={{ background: 'transparent', color: colors.text, cursor: 'pointer' }}
+                        >
+                          <Icon size={13} style={{ color: colors.textMuted, flexShrink: 0 }} />
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
-              <span className="hidden sm:inline">AI Explain</span>
-            </button>
+              <button
+                onClick={handleExplainChart}
+                disabled={explanationLoading || !hasData}
+                className="flex items-center justify-center w-7 h-7 rounded-lg text-xs font-medium transition-all duration-300 shrink-0"
+                style={{
+                  color: explanationExpanded ? colors.primary : colors.textMuted,
+                  opacity: !hasData ? 0.4 : 1,
+                }}
+                title={explanationExpanded ? 'Hide chart explanation' : 'Explain this chart with AI'}
+                aria-label="Explain this chart with AI"
+              >
+                {explanationLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <HelpCircle className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
           </div>
 
           {/* Explanation panel */}
@@ -798,13 +886,14 @@ const DashboardComponent = ({ component: initialComponent, variant, datasetData 
               ) : (
                 <ChartRenderer
                   data={chartData.data || chartData.traces || []}
-                  layout={{
-                    ...chartData.layout,
-                  }}
+                  layout={chartData.layout}
                   chartType={chartType}
+                  componentId={component.id || kpiId}
                   style={{ width: '100%', height: '100%' }}
                   onPointClick={handlePointClick}
-                  chartTitle={component.title}
+                  // The card header owns the title — do not repeat it inside
+                  // the plot area.
+                  chartTitle=""
                   crossFilters={crossFilters}
                   crossFilter={crossFilter}
                   chartFilterField={chartFilterField}

@@ -1,0 +1,57 @@
+name: NL2SQL Eval Gate
+
+# Runs the NL2SQL eval harness (services/evals/nl2sql_eval.py) against
+# evals/nl2sql_cases.json. The harness exits non-zero below 100% accuracy,
+# so this blocks merges that regress SQL generation or routing.
+# Needs a platform LLM key: set secrets.OPENROUTER_API_KEY in the repo.
+
+on:
+  push:
+    branches:
+      - main
+      - production
+    paths:
+      - 'version2/backend/**'
+      - '.github/workflows/eval.yml'
+  pull_request:
+    paths:
+      - 'version2/backend/**'
+      - '.github/workflows/eval.yml'
+  workflow_dispatch:
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: version2/backend
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run NL2SQL eval (gate: 100% required)
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          USE_OPENROUTER: 'true'
+          SECRET_KEY: 'ci-eval-only-not-a-real-secret'
+          ENVIRONMENT: staging
+          CSRF_ENABLED: 'false'
+          BYOK_ENABLED: 'false'
+          MONGODB_URL: 'mongodb://localhost:27017'  # eval fixtures are DuckDB-only; no live DB needed
+        run: python -m services.evals.nl2sql_eval --cases evals/nl2sql_cases.json --json eval-report.json
+
+      - name: Upload eval report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nl2sql-eval-report
+          path: version2/backend/eval-report.json

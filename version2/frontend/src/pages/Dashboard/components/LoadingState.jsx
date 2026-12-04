@@ -9,11 +9,11 @@
 import React from 'react';
 
 const Shimmer = ({ className = '' }) => (
-    <div className={`animate-pulse-skeleton rounded-lg bg-ui-border ${className}`} />
+    <div className={`animate-pulse rounded-lg bg-[var(--bg-elevated)] ${className}`} />
 );
 
 const SkeletonKpi = () => (
-    <div className="bento-card p-5 h-[140px]">
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-5 h-[140px]">
         <div className="flex items-center justify-between mb-4">
             <Shimmer className="h-4 w-28" />
             <Shimmer className="h-6 w-6 rounded-md" />
@@ -27,8 +27,8 @@ const SkeletonKpi = () => (
 );
 
 const SkeletonChart = () => (
-    <div className="bento-card overflow-hidden">
-        <div className="p-5 border-b border-ui-border flex items-center justify-between">
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] overflow-hidden">
+        <div className="p-5 border-b border-[var(--border)] flex items-center justify-between">
             <div>
                 <Shimmer className="h-5 w-44 mb-2" />
                 <Shimmer className="h-3 w-24" />
@@ -44,7 +44,7 @@ const SkeletonChart = () => (
 );
 
 const SkeletonInsights = () => (
-    <div className="bento-card p-5">
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-5">
         <div className="flex items-center gap-3 mb-4">
             <Shimmer className="h-8 w-8 rounded-lg" />
             <div>
@@ -54,7 +54,7 @@ const SkeletonInsights = () => (
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {[...Array(4)].map((_, i) => (
-                <div key={i} className="flex items-start gap-3 p-3.5 rounded-xl bg-base-bg/40 border border-ui-border/30">
+                <div key={i} className="flex items-start gap-3 p-3.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border)]">
                     <Shimmer className="w-7 h-7 rounded-lg flex-shrink-0" />
                     <div className="flex-1">
                         <Shimmer className="h-3.5 w-3/4 mb-2" />
@@ -68,14 +68,14 @@ const SkeletonInsights = () => (
 );
 
 const SkeletonTable = () => (
-    <div className="bento-card p-5 mt-5">
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-5 mt-5">
         <div className="flex items-center gap-3 mb-5">
             <Shimmer className="h-8 w-8 rounded-lg" />
             <Shimmer className="h-5 w-28" />
         </div>
         <div className="space-y-3">
             {/* Header row */}
-            <div className="flex gap-4 pb-2 border-b border-ui-border">
+            <div className="flex gap-4 pb-2 border-b border-[var(--border)]">
                 {[80, 120, 100, 140, 90].map((w, i) => (
                     <Shimmer key={i} className="h-4" style={{ width: `${w}px` }} />
                 ))}
@@ -94,7 +94,7 @@ const SkeletonTable = () => (
 
 const LoadingState = () => {
     return (
-        <div className="min-h-screen bg-base-bg p-6 space-y-8">
+        <div className="min-h-screen bg-[var(--bg-primary)] p-6 space-y-8">
             {/* Header skeleton */}
             <div className="flex items-center justify-between">
                 <div>
@@ -126,7 +126,7 @@ const LoadingState = () => {
 
             {/* Subtle bottom message */}
             <div className="text-center pb-4">
-                <p className="text-xs text-text-secondary animate-pulse-skeleton">AI is analyzing your data and generating insights…</p>
+                <p className="text-xs text-[var(--text-muted)] animate-pulse">AI is analyzing your data and generating insights…</p>
             </div>
         </div>
     );

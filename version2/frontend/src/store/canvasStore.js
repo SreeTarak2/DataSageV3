@@ -92,6 +92,16 @@ const useCanvasStore = create(
 
       clearAllCards: () => set({ cards: [], selectedCardId: null }),
 
+      // Clear persisted canvas data when the authenticated account changes.
+      resetState: () => set({
+        cards: [],
+        zoom: 1,
+        stagePosition: { x: 0, y: 0 },
+        selectedCardId: null,
+        linkedDatasetId: null,
+        linkedDatasetData: [],
+      }),
+
       // ── Canvas state actions ──
       setZoom: (zoom) => set({ zoom }),
       setStagePosition: (pos) => set({ stagePosition: pos }),

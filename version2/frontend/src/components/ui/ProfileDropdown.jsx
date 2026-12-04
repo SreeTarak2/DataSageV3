@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { cn } from "@/lib/utils";
-import { Settings, CreditCard, FileText, LogOut, User, ChevronsUpDown } from "lucide-react";
+import { Settings, CreditCard, FileText, LogOut, User, ChevronsUpDown, Cpu } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
     DropdownMenu,
@@ -15,7 +15,7 @@ const ROLE_COLORS = {
     owner:  'bg-amber-500/10 text-amber-400 border-amber-500/20',
     admin:  'bg-blue-500/10 text-blue-400 border-blue-500/20',
     member: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-    viewer: 'bg-zinc-500/10 text-zinc-400 border-zinc-500/20',
+    viewer: 'bg-zinc-500/10 text-secondary border-zinc-500/20',
 };
 
 const ROLE_LABELS = {
@@ -72,7 +72,9 @@ export function ProfileDropdown({
         {
             label: "Model",
             value: data.model,
-            icon: <OpenRouter className="w-4 h-4" />,
+            icon: data.model && data.model !== "OpenRouter"
+                ? <Cpu className="w-4 h-4" />
+                : <OpenRouter className="w-4 h-4" />,
         },
         // {
         //     label: "Subscription",

@@ -120,6 +120,14 @@ function buildValueFormatter(hint = {}) {
     // strings first so they don't coerce to 0 via isNaN.
     if (typeof value === 'string') {
       if (value.trim() === '') return value;
+      // ISO dates read poorly on an axis even when the trace has no date
+      // metadata; format them as human dates.
+      if (/^\d{4}-\d{2}-\d{2}/.test(value)) {
+        const d = new Date(value);
+        if (!Number.isNaN(d.getTime())) {
+          return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        }
+      }
       if (isNaN(value)) return value;
     }
     const num = Number(value);
@@ -147,12 +155,16 @@ function buildValueFormatter(hint = {}) {
         return Math.round(num).toLocaleString();
       // Non-numeric semantic types must pass the raw label through —
       // even when it *looks* numeric (e.g. year "2024", zip code "007").
+      case 'date':
+      case 'datetime': {
+        const d = new Date(value);
+        if (Number.isNaN(d.getTime())) return value;
+        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      }
       case 'categorical':
       case 'dimension':
       case 'identifier':
       case 'boolean':
-      case 'date':
-      case 'datetime':
       case 'year_month':
         return value;
       default:
@@ -179,26 +191,79 @@ function fmtNum(v) {
   return Number.isInteger(v) ? v.toLocaleString() : v.toFixed(2);
 }
 
+function hexWithAlpha(hex, alpha) {
+  return /^#[0-9a-fA-F]{6}$/.test(hex) ? hex + alpha : hex;
+}
+
+/**
+ * Lock series colors after conversion: one accent for single-series charts,
+ * scalar ramp colors for multi-series. Single-series lines also get a subtle
+ * gradient area fill so trends carry visual weight.
+ */
+function applySeriesColors(series, traceArray, accent) {
+  series.forEach((s, i) => {
+    const trace = traceArray[i] || {};
+    const traceColor =
+      typeof trace.marker?.color === 'string' ? trace.marker.color :
+      typeof trace.line?.color === 'string' ? trace.line.color : null;
+    const color = series.length === 1
+      ? accent
+      : (traceColor || MULTI_SERIES_COLORS[i % MULTI_SERIES_COLORS.length]);
+
+    if (['bar', 'boxplot', 'scatter', 'effectScatter', 'pictorialBar'].includes(s.type)) {
+      s.itemStyle = { ...(s.itemStyle || {}), color };
+    }
+    if (s.type === 'line') {
+      s.lineStyle = { ...(s.lineStyle || {}), color };
+      s.itemStyle = { ...(s.itemStyle || {}), color };
+      if (series.length === 1 && !s.stack) {
+        s.areaStyle = {
+          color: {
+            type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [
+              { offset: 0, color: hexWithAlpha(color, '2E') },
+              { offset: 1, color: hexWithAlpha(color, '00') },
+            ],
+          },
+        };
+      } else if (s.areaStyle && typeof s.areaStyle.color === 'string') {
+        s.areaStyle = { ...s.areaStyle, color: hexWithAlpha(color, '26') };
+      }
+    }
+    if (s.type === 'pie') {
+      (s.data || []).forEach((d, di) => {
+        if (d && typeof d === 'object') {
+          d.itemStyle = { ...(d.itemStyle || {}), color: MULTI_SERIES_COLORS[di % MULTI_SERIES_COLORS.length] };
+        }
+      });
+    }
+  });
+}
+
 /**
  * Main converter: Plotly traces + layout → ECharts option.
  */
 export function plotlyToECharts(traces, chartType, layout = {}, options = {}) {
   const { theme = 'dark', title: overrideTitle, onPointClick, chartTitle } = options;
   const isDark = isDarkTheme(theme);
-  const bg = isDark ? '#000000' : '#ffffff';
+  const bg = 'transparent';
   const textColor = isDark ? '#f0f2f5' : '#1F2937';
-  const gridColor = isDark ? '#2a2a2a' : '#E5E7EB';
-  const mutedColor = isDark ? '#9ca3af' : '#9ca3af';
+  const gridColor = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.06)';
+  const mutedColor = isDark ? '#9CA3AF' : '#64748B';
+  // One data accent for single-series charts (orange is reserved for CTAs).
+  const accent = isDark ? '#2DD4BF' : '#0D9488';
 
   const actualChartType = (chartType || 'bar').toLowerCase();
-  const isLineType = actualChartType === 'line' || actualChartType === 'multi_line' ||
-    actualChartType === 'area' || actualChartType === 'stacked_area';
+  const isLineType = actualChartType === 'line' || actualChartType === 'line_chart' ||
+    actualChartType === 'multi_line' || actualChartType === 'area' ||
+    actualChartType === 'stacked_area';
   const isPie = actualChartType === 'pie' || actualChartType === 'donut';
   const isScatter = actualChartType === 'scatter' || actualChartType === 'bubble';
   const isHeatmap = actualChartType === 'heatmap' || actualChartType === 'correlation_matrix';
   const isRadar = actualChartType === 'radar' || actualChartType === 'scatterpolar';
-  const isBar = actualChartType === 'bar' || actualChartType === 'grouped_bar' ||
-    actualChartType === 'stacked_bar' || actualChartType === 'histogram';
+  const isBar = actualChartType === 'bar' || actualChartType === 'bar_chart' ||
+    actualChartType === 'grouped_bar' || actualChartType === 'stacked_bar' ||
+    actualChartType === 'histogram';
 
   const traceArray = Array.isArray(traces) ? traces : (traces ? [traces] : []);
   const isStacked = traceArray.some(t => t._stacked);
@@ -217,7 +282,6 @@ export function plotlyToECharts(traces, chartType, layout = {}, options = {}) {
 
     const plotlyType = (trace.type || actualChartType).toLowerCase();
     const echartType = mapTraceType(plotlyType, trace.mode, actualChartType);
-    const color = trace.marker?.color || trace.line?.color || DEFAULT_COLORS[idx % DEFAULT_COLORS.length];
     const name = trace.name || `Series ${idx + 1}`;
 
     // ── BAR ──
@@ -225,10 +289,7 @@ export function plotlyToECharts(traces, chartType, layout = {}, options = {}) {
       const x = trace.x || [];
       const y = trace.y || [];
       const isHorizontal = trace.orientation === 'h';
-      const itemStyle = {};
-      if (trace.marker?.color) {
-        itemStyle.color = trace.marker.color;
-      }
+      const itemStyle = { borderRadius: isHorizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] };
       if (trace._stacked) {
         itemStyle.stack = 'total';
       }
@@ -236,9 +297,10 @@ export function plotlyToECharts(traces, chartType, layout = {}, options = {}) {
         type: 'bar',
         name,
         data: x.map((xv, i) => (isHorizontal ? [y[i], xv] : [xv, y[i] != null ? y[i] : 0])),
-        itemStyle: { color: trace.marker?.color || DEFAULT_COLORS[idx % DEFAULT_COLORS.length], ...itemStyle },
-        barGap: isStacked ? '-100%' : '20%',
-        barCategoryGap: isStacked ? '0%' : '20%',
+        itemStyle,
+        barGap: '30%',
+        barCategoryGap: isStacked ? '0%' : '32%',
+        barMaxWidth: 72,
         emphasis: { focus: 'series' },
       };
     }
@@ -375,14 +437,32 @@ export function plotlyToECharts(traces, chartType, layout = {}, options = {}) {
         label: {
           show: data.length <= 100,
           fontSize: 10,
-          color: isDark ? '#d1d5db' : '#374151',
+          // Correlation ramps pass through white in the middle — light label
+          // text is unreadable there, so use dark text on correlation cells.
+          color: isCorrelation ? '#1f2937' : (isDark ? '#d1d5db' : '#374151'),
         },
         emphasis: {
           itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0,0,0,0.3)' },
         },
+        // Hoisted to a top-level option.visualMap after series construction —
+        // ECharts ignores visualMap inside a series object.
         visualMap: isCorrelation
-          ? { min: -1, max: 1, inRange: { color: ['#d73027', '#ffffff', '#1a9850'] }, calculable: true, orient: 'horizontal', left: 'center', bottom: 0 }
-          : { min: 0, max: null, inRange: { color: ['#f5f5f5', '#6366f1'] }, calculable: true, orient: 'horizontal', left: 'center', bottom: 0 },
+          ? {
+              min: -1, max: 1,
+              inRange: { color: ['#d73027', '#f8fafc', '#1a9850'] },
+              calculable: true, orient: 'horizontal', left: 'center', bottom: 0,
+              text: ['High', 'Low'],
+              textStyle: { color: isDark ? '#9CA3AF' : '#64748B', fontSize: 10 },
+            }
+          : {
+              min: 0, max: null,
+              // Dark-theme-friendly ramp: deep slate → indigo → cyan. A
+              // near-white low end is invisible on dark backgrounds.
+              inRange: { color: isDark ? ['#0b1220', '#4f46e5', '#22d3ee'] : ['#eef2ff', '#6366f1', '#0e7490'] },
+              calculable: true, orient: 'horizontal', left: 'center', bottom: 0,
+              text: ['High', 'Low'],
+              textStyle: { color: isDark ? '#9CA3AF' : '#64748B', fontSize: 10 },
+            },
       };
     }
 
@@ -662,9 +742,28 @@ export function plotlyToECharts(traces, chartType, layout = {}, options = {}) {
     };
   }).filter(Boolean);
 
+  // ── Color lock: single-series charts always use the one data accent;
+  //   multi-series charts use the shared ramp with scalar per-series colors.
+  //   Never leave per-point color arrays (they produce rainbow bars). ──
+  applySeriesColors(series, traceArray, accent);
+
+  // ── Hoist heatmap visualMap to the top level ──
+  // ECharts only honors visualMap as a top-level component; inside a series
+  // it is silently ignored, which rendered heatmaps as flat single-color
+  // grids with no color scale.
+  let heatmapVisualMap;
+  series.forEach((s) => {
+    if (s && s.visualMap) {
+      heatmapVisualMap = s.visualMap;
+      delete s.visualMap;
+    }
+  });
+
   // ── dataZoom: Range slider + inside zoom for interactive exploration ──
   const hasAxis = supportsAxisInteraction(actualChartType);
+  const xPointCount = Math.max(0, ...series.map((s) => (Array.isArray(s.data) ? s.data.length : 0)));
   const showZoom = hasAxis && !isHeatmap && !isScatter && series.length > 0;
+  const xLabelInterval = xPointCount > 12 ? Math.ceil(xPointCount / 8) - 1 : 0;
   const dataZoomConfig = showZoom ? [
     {
       type: 'inside',
@@ -690,7 +789,6 @@ export function plotlyToECharts(traces, chartType, layout = {}, options = {}) {
   // ── Brush: Area selection for cross-filtering ──
   const showBrush = hasAxis && !isPie && !isHeatmap && !isScatter;
   const brushConfig = showBrush ? {
-    toolbox: ['rect', 'polygon', 'keep', 'clear'],
     brushStyle: { borderWidth: 1, color: 'rgba(99,102,241,0.1)', borderColor: 'rgba(99,102,241,0.5)' },
     throttleType: 'debounce',
     throttleDelay: 300,
@@ -718,10 +816,11 @@ export function plotlyToECharts(traces, chartType, layout = {}, options = {}) {
 
   const option = {
     backgroundColor: bg,
-    color: DEFAULT_COLORS,
+    color: [accent, ...MULTI_SERIES_COLORS],
     animation: true,
-    animationDuration: 600,
+    animationDuration: 450,
     animationEasing: 'cubicOut',
+    animationDurationUpdate: 250,
     textStyle: { fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, sans-serif' },
     title: titleText ? {
       text: titleText,
@@ -735,23 +834,30 @@ export function plotlyToECharts(traces, chartType, layout = {}, options = {}) {
       borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.1)',
       textStyle: { color: isDark ? '#ffffff' : '#1f2937', fontSize: 12 },
       confine: true,
+      axisPointer: isPie ? undefined : (isBar
+        ? { type: 'shadow', shadowStyle: { color: isDark ? 'rgba(255, 255, 255, 0.045)' : 'rgba(0, 0, 0, 0.045)' } }
+        : { type: 'line', lineStyle: { color: isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(0, 0, 0, 0.18)', width: 1, type: 'dashed' } }),
       formatter: function(params) {
         if (!params) return '';
-        if (Array.isArray(params)) {
-          const lines = params.map(p => {
-            const name = p.seriesName || '';
-            const val = p.value;
-            if (Array.isArray(val)) return `${name}: ${yFormatter(val[1])}`;
-            if (typeof val === 'object') return `${name}: ${yFormatter(val.value)}`;
-            return `${name}: ${yFormatter(val)}`;
-          });
-          return `<div style="font-size:12px">${lines.join('<br/>')}</div>`;
-        }
-        return `<div style="font-size:12px">${params.name}: ${yFormatter(params.value)}</div>`;
+        const list = Array.isArray(params) ? params : [params];
+        if (list.length === 0) return '';
+        // Category name as the header, series: value per line. Single-series
+        // charts show just "Category: value".
+        const category = list[0].axisValueLabel ?? list[0].name ?? '';
+        const multi = list.length > 1;
+        const lines = list.map(p => {
+          const val = Array.isArray(p.value) ? p.value[1]
+            : (p.value && typeof p.value === 'object') ? p.value.value
+            : p.value;
+          const label = multi && p.seriesName ? `${p.seriesName}: ` : '';
+          return `${label}${yFormatter(val)}`;
+        });
+        const header = category !== '' ? `<div style="font-weight:600;margin-bottom:2px">${category}</div>` : '';
+        return `<div style="font-size:12px;line-height:1.55">${header}${lines.join('<br/>')}</div>`;
       },
     },
     grid: isPie || isRadar || isHeatmap ? undefined : {
-      left: 50,
+      left: 36,
       right: 20,
       top: titleText ? 50 : 30,
       bottom: gridBottom,
@@ -761,24 +867,32 @@ export function plotlyToECharts(traces, chartType, layout = {}, options = {}) {
       type: 'category',
       name: axisTitles.x || undefined,
       nameTextStyle: axisTitles.x ? { color: mutedColor, fontSize: 11, padding: [0, 0, 4, 0] } : undefined,
-      axisLine: { lineStyle: { color: isDark ? '#4B5563' : '#D1D5DB' } },
-      axisTick: { lineStyle: { color: isDark ? '#4B5563' : '#D1D5DB' } },
+      axisLine: { lineStyle: { color: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)' } },
+      axisTick: { show: false },
       axisLabel: {
-        color: textColor,
+        color: mutedColor,
         fontSize: 11,
         rotate: isBar ? 0 : (isLineType ? 0 : -30),
+        // Dense category/date axes otherwise print every label on top of
+        // the previous one (a solid smear on daily series).
+        interval: xLabelInterval,
+        hideOverlap: true,
         formatter: (val) => xFormatter(val),
       },
       splitLine: { show: false },
     },
     yAxis: isPie || isRadar || isHeatmap ? undefined : {
       type: 'value',
+      // Line/area charts scale to the data range instead of forcing 0, so a
+      // flat series fills the plot instead of leaving dead space below it.
+      // Bars keep a 0 baseline (truncated bars would mislead).
+      scale: isLineType,
       name: axisTitles.y || undefined,
       nameTextStyle: axisTitles.y ? { color: mutedColor, fontSize: 11, padding: [0, 0, 0, 4] } : undefined,
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: textColor, fontSize: 11, formatter: (val) => yFormatter(val) },
-      splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
+      axisLabel: { color: mutedColor, fontSize: 11, formatter: (val) => yFormatter(val) },
+      splitLine: { lineStyle: { color: gridColor, type: 'solid' } },
     },
     ...(radarIndicator ? {
       radar: {
@@ -805,7 +919,7 @@ export function plotlyToECharts(traces, chartType, layout = {}, options = {}) {
       } : undefined,
     } : {}),
     legend: showLegend && !isHeatmap ? {
-      textStyle: { color: textColor, fontSize: 11 },
+      textStyle: { color: mutedColor, fontSize: 11 },
       top: titleText ? 32 : 8,
       type: 'scroll',
       icon: 'roundRect',
@@ -814,6 +928,7 @@ export function plotlyToECharts(traces, chartType, layout = {}, options = {}) {
     } : undefined,
     dataZoom: dataZoomConfig,
     brush: brushConfig,
+    visualMap: heatmapVisualMap || undefined,
     series,
   };
 

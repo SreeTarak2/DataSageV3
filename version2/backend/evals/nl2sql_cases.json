@@ -1,0 +1,211 @@
+[
+  {
+    "id": "median_stress_by_country",
+    "question": "What is the median stress_score for each country?",
+    "csv": "country,age,screen_time_hours,sleep_hours,stress_score,survey_date\nUS,34,6.5,6.0,8\nUS,41,4.0,7.5,5\nIN,29,8.0,5.5,9\nIN,52,3.5,8.0,4\nBR,37,7.0,6.5,7\nBR,25,9.0,5.0,9",
+    "expect_sql_contains": [
+      "median",
+      "stress_score",
+      "group by",
+      "country"
+    ],
+    "expect_sql_not_contains": [
+      "pivot",
+      "union"
+    ],
+    "min_rows": 3,
+    "expect_columns": [
+      "country"
+    ]
+  },
+  {
+    "id": "avg_screen_time",
+    "question": "What is the average screen_time_hours across all rows?",
+    "csv": "country,age,screen_time_hours,sleep_hours,stress_score\nUS,34,6.5,6.0,8\nIN,29,8.0,5.5,9\nBR,37,7.0,6.5,7",
+    "expect_sql_contains": [
+      "avg",
+      "screen_time_hours"
+    ],
+    "min_rows": 1
+  },
+  {
+    "id": "count_by_country",
+    "question": "How many respondents are there per country?",
+    "csv": "country,age,screen_time_hours\nUS,34,6.5\nUS,41,4.0\nIN,29,8.0\nBR,37,7.0\nBR,25,9.0",
+    "expect_sql_contains": [
+      "count",
+      "country",
+      "group by"
+    ],
+    "min_rows": 3
+  },
+  {
+    "id": "top_stress_country",
+    "question": "Which country has the highest average stress_score?",
+    "csv": "country,age,stress_score\nUS,34,8\nUS,41,5\nIN,29,9\nIN,52,4\nBR,37,7",
+    "expect_sql_contains": [
+      "avg",
+      "stress_score",
+      "country",
+      "order by",
+      "limit"
+    ],
+    "min_rows": 1
+  },
+  {
+    "id": "sleep_under_6",
+    "question": "Show rows where sleep_hours is less than 6, ordered by stress_score descending",
+    "csv": "country,age,sleep_hours,stress_score\nUS,34,6.0,8\nUS,41,5.5,9\nIN,29,5.0,7\nBR,37,7.5,4",
+    "expect_sql_contains": [
+      "sleep_hours",
+      "< 6",
+      "order by",
+      "stress_score"
+    ],
+    "min_rows": 2
+  },
+  {
+    "id": "multi_series_capability_no_sql_needed",
+    "question": "do we have any multi-series charts in our data",
+    "csv": "country,age,stress_score,sleep_hours\nUS,34,8,6.0\nIN,29,9,5.5",
+    "expect_sql_contains": [],
+    "expect_sql_not_contains": [],
+    "min_rows": 0
+  },
+  {
+    "id": "no_aliases_allowed",
+    "question": "Count rows per country",
+    "csv": "country,age\nUS,34\nIN,29\nUS,41",
+    "expect_sql_contains": [
+      "count",
+      "from data",
+      "group by"
+    ],
+    "expect_sql_not_contains": [
+      "from data d",
+      " d.",
+      "from d"
+    ],
+    "min_rows": 2
+  },
+  {
+    "id": "stress_vs_sleep_correlation_pair",
+    "question": "Give me stress_score and sleep_hours for every row so I can see the relationship",
+    "csv": "country,age,stress_score,sleep_hours\nUS,34,8,6.0\nIN,29,9,5.5\nBR,37,7,6.5",
+    "expect_sql_contains": [
+      "stress_score",
+      "sleep_hours"
+    ],
+    "expect_sql_not_contains": [
+      "group by"
+    ],
+    "min_rows": 3
+  },
+  {
+    "id": "chart_bar_request",
+    "question": "draw a bar chart of average stress_score by country",
+    "csv": "country,age,screen_time_hours,sleep_hours,stress_score,survey_date\nUS,34,6.5,6.0,8,2026-01-05\nUS,41,4.0,7.5,5,2026-01-12\nIN,29,8.0,5.5,9,2026-01-07\nIN,52,3.5,8.0,4,2026-02-01\nBR,37,7.0,6.5,7,2026-01-20\nBR,25,9.0,5.0,9,2026-02-11",
+    "expect_sql_contains": [
+      "avg",
+      "stress_score",
+      "group by",
+      "country"
+    ],
+    "expect_sql_not_contains": [],
+    "min_rows": 3,
+    "expect_columns": [
+      "country"
+    ]
+  },
+  {
+    "id": "chart_line_trend",
+    "question": "show me a line chart of stress_score over survey_date",
+    "csv": "country,age,screen_time_hours,sleep_hours,stress_score,survey_date\nUS,34,6.5,6.0,8,2026-01-05\nUS,41,4.0,7.5,5,2026-01-12\nIN,29,8.0,5.5,9,2026-01-07\nIN,52,3.5,8.0,4,2026-02-01\nBR,37,7.0,6.5,7,2026-01-20\nBR,25,9.0,5.0,9,2026-02-11",
+    "expect_sql_contains": [
+      "stress_score",
+      "survey_date",
+      "order by"
+    ],
+    "expect_sql_not_contains": [],
+    "min_rows": 4
+  },
+  {
+    "id": "chart_multi_series",
+    "question": "show a multi-series chart of stress_score, screen_time_hours and sleep_hours by country",
+    "csv": "country,age,screen_time_hours,sleep_hours,stress_score,survey_date\nUS,34,6.5,6.0,8,2026-01-05\nUS,41,4.0,7.5,5,2026-01-12\nIN,29,8.0,5.5,9,2026-01-07\nIN,52,3.5,8.0,4,2026-02-01\nBR,37,7.0,6.5,7,2026-01-20\nBR,25,9.0,5.0,9,2026-02-11",
+    "expect_sql_contains": [
+      "stress_score",
+      "screen_time_hours",
+      "sleep_hours",
+      "group by",
+      "country"
+    ],
+    "expect_sql_not_contains": [],
+    "min_rows": 3
+  },
+  {
+    "id": "chart_pie_share",
+    "question": "pie chart of share of respondents by country",
+    "csv": "country,age,screen_time_hours,sleep_hours,stress_score,survey_date\nUS,34,6.5,6.0,8,2026-01-05\nUS,41,4.0,7.5,5,2026-01-12\nIN,29,8.0,5.5,9,2026-01-07\nIN,52,3.5,8.0,4,2026-02-01\nBR,37,7.0,6.5,7,2026-01-20\nBR,25,9.0,5.0,9,2026-02-11",
+    "expect_sql_contains": [
+      "count",
+      "group by",
+      "country"
+    ],
+    "expect_sql_not_contains": [],
+    "min_rows": 3
+  },
+  {
+    "id": "chart_heatmap_wording",
+    "question": "heatmap of average sleep_hours by country",
+    "csv": "country,age,screen_time_hours,sleep_hours,stress_score,survey_date\nUS,34,6.5,6.0,8,2026-01-05\nUS,41,4.0,7.5,5,2026-01-12\nIN,29,8.0,5.5,9,2026-01-07\nIN,52,3.5,8.0,4,2026-02-01\nBR,37,7.0,6.5,7,2026-01-20\nBR,25,9.0,5.0,9,2026-02-11",
+    "expect_sql_contains": [
+      "avg",
+      "sleep_hours",
+      "group by",
+      "country"
+    ],
+    "expect_sql_not_contains": [],
+    "min_rows": 3
+  },
+  {
+    "id": "compare_two_countries",
+    "question": "compare average stress_score in US versus IN",
+    "csv": "country,age,screen_time_hours,sleep_hours,stress_score,survey_date\nUS,34,6.5,6.0,8,2026-01-05\nUS,41,4.0,7.5,5,2026-01-12\nIN,29,8.0,5.5,9,2026-01-07\nIN,52,3.5,8.0,4,2026-02-01\nBR,37,7.0,6.5,7,2026-01-20\nBR,25,9.0,5.0,9,2026-02-11",
+    "expect_sql_contains": [
+      "avg",
+      "stress_score",
+      "country"
+    ],
+    "expect_sql_not_contains": [],
+    "min_rows": 2
+  },
+  {
+    "id": "top_n_with_limit",
+    "question": "top 3 countries by total screen_time_hours",
+    "csv": "country,age,screen_time_hours,sleep_hours,stress_score,survey_date\nUS,34,6.5,6.0,8,2026-01-05\nUS,41,4.0,7.5,5,2026-01-12\nIN,29,8.0,5.5,9,2026-01-07\nIN,52,3.5,8.0,4,2026-02-01\nBR,37,7.0,6.5,7,2026-01-20\nBR,25,9.0,5.0,9,2026-02-11",
+    "expect_sql_contains": [
+      "sum",
+      "screen_time_hours",
+      "group by",
+      "country",
+      "order by",
+      "limit"
+    ],
+    "expect_sql_not_contains": [],
+    "min_rows": 3
+  },
+  {
+    "id": "filter_and_aggregate",
+    "question": "average stress_score for rows with age over 30",
+    "csv": "country,age,screen_time_hours,sleep_hours,stress_score,survey_date\nUS,34,6.5,6.0,8,2026-01-05\nUS,41,4.0,7.5,5,2026-01-12\nIN,29,8.0,5.5,9,2026-01-07\nIN,52,3.5,8.0,4,2026-02-01\nBR,37,7.0,6.5,7,2026-01-20\nBR,25,9.0,5.0,9,2026-02-11",
+    "expect_sql_contains": [
+      "avg",
+      "stress_score",
+      "age",
+      "> 30"
+    ],
+    "expect_sql_not_contains": [],
+    "min_rows": 1
+  }
+]

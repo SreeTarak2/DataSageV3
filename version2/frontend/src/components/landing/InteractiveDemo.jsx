@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { BarChart3, LineChart, PieChart, TrendingUp, Users, DollarSign } from 'lucide-react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { TrendingUp, Users, DollarSign } from 'lucide-react';
 
 const ACCENT = '#F97316';
 
 const tabs = [
-    { id: 'sales', label: 'Sales Metrics', icon: DollarSign },
-    { id: 'users', label: 'User Growth', icon: Users },
-    { id: 'performance', label: 'Sys Performance', icon: TrendingUp },
+    { id: 'sales', label: 'Sales metrics', icon: DollarSign },
+    { id: 'users', label: 'User growth', icon: Users },
+    { id: 'performance', label: 'Sys performance', icon: TrendingUp },
 ];
 
 // Deterministic sample data (illustrative, not live)
@@ -44,106 +44,118 @@ const DATA = {
 const InteractiveDemo = () => {
     const [activeTab, setActiveTab] = useState(tabs[0].id);
     const data = DATA[activeTab];
+    const prefersReducedMotion = useReducedMotion();
 
     return (
-        <section id="demo" className="py-24 relative overflow-hidden bg-[#0A0A0A]">
-            <div className="container mx-auto px-6 max-w-6xl relative z-10">
-                <div className="text-center mb-16">
+        <section id="demo" className="py-28 md:py-36 relative overflow-hidden">
+            <div className="container mx-auto px-6 max-w-[1100px] relative z-10">
+                <div className="text-center mb-14 md:mb-16">
                     <motion.h2
-                        initial={{ opacity: 0, y: 20 }}
+                        initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 22 }}
                         whileInView={{ opacity: 1, y: 0 }}
-                        viewport={{ once: true }}
-                        transition={{ duration: 0.5 }}
-                        className="text-3xl md:text-5xl font-bold tracking-tight mb-6 text-white"
+                        viewport={{ once: true, margin: '-60px' }}
+                        transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                        className="section-title mb-5"
                     >
                         A preview of the product.
                     </motion.h2>
                     <motion.p
-                        initial={{ opacity: 0, y: 20 }}
+                        initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 22 }}
                         whileInView={{ opacity: 1, y: 0 }}
-                        viewport={{ once: true }}
-                        transition={{ duration: 0.5, delay: 0.1 }}
-                        className="text-lg md:text-xl text-neutral-400 max-w-2xl mx-auto"
+                        viewport={{ once: true, margin: '-60px' }}
+                        transition={{ duration: 0.55, delay: 0.07, ease: [0.16, 1, 0.3, 1] }}
+                        className="section-sub mx-auto"
                     >
                         Sample dashboards styled like what Signal generates. Connect your own data to see it live.
                     </motion.p>
                 </div>
 
                 <motion.div
-                    initial={{ opacity: 0, y: 40 }}
+                    initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 36 }}
                     whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true }}
-                    transition={{ duration: 0.7, delay: 0.2 }}
-                    className="relative rounded-[2rem] border border-white/[0.05] bg-[#0D0D0F] shadow-2xl overflow-hidden flex flex-col md:flex-row min-h-[560px]"
+                    viewport={{ once: true, margin: '-60px' }}
+                    transition={{ duration: 0.7, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+                    className="bezel shadow-[0_50px_120px_-40px_rgba(0,0,0,0.9)]"
                 >
-                    {/* Tabs */}
-                    <div role="tablist" aria-label="Sample dashboards" className="w-full md:w-64 bg-white/[0.02] border-b md:border-b-0 md:border-r border-white/[0.05] p-6 flex md:flex-col gap-3 overflow-x-auto">
-                        {tabs.map((tab) => {
-                            const Icon = tab.icon;
-                            const isActive = activeTab === tab.id;
-                            return (
-                                <button
-                                    key={tab.id}
-                                    role="tab"
-                                    aria-selected={isActive}
-                                    aria-controls={`panel-${tab.id}`}
-                                    id={`tab-${tab.id}`}
-                                    onClick={() => setActiveTab(tab.id)}
-                                    className={`flex items-center gap-3 px-5 py-4 rounded-xl text-sm font-medium transition-all duration-300 whitespace-nowrap ${isActive ? 'text-white shadow-lg' : 'text-neutral-500 hover:bg-white/[0.03] hover:text-neutral-200'}`}
-                                    style={isActive ? { background: ACCENT, boxShadow: '0 8px 24px -8px rgba(249,115,22,0.5)' } : undefined}
+                    <div className="bezel-core flex flex-col md:flex-row min-h-[540px]">
+                        {/* Tabs */}
+                        <div
+                            role="tablist"
+                            aria-label="Sample dashboards"
+                            className="w-full md:w-60 shrink-0 bg-white/[0.015] border-b md:border-b-0 md:border-r border-white/[0.06] p-4 flex md:flex-col gap-2 overflow-x-auto"
+                        >
+                            {tabs.map((tab) => {
+                                const Icon = tab.icon;
+                                const isActive = activeTab === tab.id;
+                                return (
+                                    <button
+                                        key={tab.id}
+                                        role="tab"
+                                        aria-selected={isActive}
+                                        aria-controls={`panel-${tab.id}`}
+                                        id={`tab-${tab.id}`}
+                                        onClick={() => setActiveTab(tab.id)}
+                                        className={`flex items-center gap-3 px-4 py-3.5 rounded-full text-sm font-medium transition-all duration-300 whitespace-nowrap focus:outline-none focus-visible:ring-2 ${
+                                            isActive ? 'text-white' : 'text-stone-500 hover:bg-white/[0.04] hover:text-stone-200'
+                                        }`}
+                                        style={{
+                                            ...(isActive ? { background: ACCENT, boxShadow: '0 8px 24px -8px rgba(249,115,22,0.5), inset 0 1px 0 rgba(255,255,255,0.25)' } : undefined),
+                                            '--tw-ring-color': ACCENT,
+                                        }}
+                                    >
+                                        <Icon className="w-4 h-4" />
+                                        {tab.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        {/* Content */}
+                        <div className="flex-1 p-6 md:p-8 relative">
+                            <AnimatePresence mode="wait">
+                                <motion.div
+                                    key={activeTab}
+                                    role="tabpanel"
+                                    id={`panel-${activeTab}`}
+                                    aria-labelledby={`tab-${activeTab}`}
+                                    initial={{ opacity: 0, x: prefersReducedMotion ? 0 : 12 }}
+                                    animate={{ opacity: 1, x: 0 }}
+                                    exit={{ opacity: 0, x: prefersReducedMotion ? 0 : -12 }}
+                                    transition={{ duration: 0.25, ease: 'easeOut' }}
+                                    className="h-full flex flex-col gap-6"
                                 >
-                                    <Icon className="w-4 h-4" />
-                                    {tab.label}
-                                </button>
-                            );
-                        })}
-                    </div>
-
-                    {/* Content */}
-                    <div className="flex-1 p-8 relative">
-                        <AnimatePresence mode="wait">
-                            <motion.div
-                                key={activeTab}
-                                role="tabpanel"
-                                id={`panel-${activeTab}`}
-                                aria-labelledby={`tab-${activeTab}`}
-                                initial={{ opacity: 0, x: 10 }}
-                                animate={{ opacity: 1, x: 0 }}
-                                exit={{ opacity: 0, x: -10 }}
-                                transition={{ duration: 0.2 }}
-                                className="h-full flex flex-col gap-8"
-                            >
-                                {/* KPI row */}
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-                                    {data.kpis.map((kpi, i) => (
-                                        <div key={i} className="bg-white/[0.03] border border-white/[0.03] rounded-2xl p-6">
-                                            <div className="text-neutral-500 text-xs font-mono tracking-widest uppercase mb-2">{kpi.label}</div>
-                                            <div className="text-3xl font-bold text-white mb-2">{kpi.value}</div>
-                                            <div className="text-xs font-semibold flex items-center gap-1" style={{ color: ACCENT }}>
-                                                <TrendingUp className="w-3 h-3" /> {kpi.delta} this period
+                                    {/* KPI row */}
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                                        {data.kpis.map((kpi) => (
+                                            <div key={kpi.label} className="bg-white/[0.025] border border-white/[0.05] rounded-2xl p-5">
+                                                <div className="text-stone-500 text-[10px] font-mono tracking-[0.14em] uppercase mb-2.5">{kpi.label}</div>
+                                                <div className="font-display text-3xl font-bold text-white mb-2 tracking-tight">{kpi.value}</div>
+                                                <div className="text-xs font-semibold flex items-center gap-1 font-mono" style={{ color: ACCENT }}>
+                                                    <TrendingUp className="w-3 h-3" /> {kpi.delta} this period
+                                                </div>
                                             </div>
-                                        </div>
-                                    ))}
-                                </div>
-
-                                {/* Chart */}
-                                <div className="flex-1 bg-white/[0.02] border border-white/[0.03] rounded-[1.5rem] p-8 flex flex-col justify-end relative overflow-hidden min-h-[280px]">
-                                    <div className="absolute top-6 left-8 text-neutral-300 font-medium">{data.label}</div>
-                                    <div className="flex items-end justify-between h-48 gap-3 w-full mt-8">
-                                        {data.chart.map((h, i) => (
-                                            <motion.div
-                                                key={i}
-                                                initial={{ height: 0 }}
-                                                animate={{ height: `${h}%` }}
-                                                transition={{ duration: 0.5, delay: i * 0.05 }}
-                                                className="w-full rounded-t-md transition-colors"
-                                                style={{ background: i === data.chart.length - 1 ? ACCENT : 'rgba(249,115,22,0.55)' }}
-                                            />
                                         ))}
                                     </div>
-                                </div>
-                            </motion.div>
-                        </AnimatePresence>
+
+                                    {/* Chart */}
+                                    <div className="flex-1 bg-white/[0.015] border border-white/[0.05] rounded-3xl p-6 md:p-8 flex flex-col justify-end relative overflow-hidden min-h-[260px]">
+                                        <div className="absolute top-6 left-7 text-stone-300 text-sm font-medium">{data.label}</div>
+                                        <div className="flex items-end justify-between h-44 gap-2.5 w-full mt-10">
+                                            {data.chart.map((h, i) => (
+                                                <motion.div
+                                                    key={i}
+                                                    initial={prefersReducedMotion ? false : { height: 0 }}
+                                                    animate={{ height: `${h}%` }}
+                                                    transition={{ duration: 0.5, delay: i * 0.04, ease: 'easeOut' }}
+                                                    className="w-full rounded-t-md"
+                                                    style={{ background: i === data.chart.length - 1 ? ACCENT : 'rgba(249,115,22,0.45)' }}
+                                                />
+                                            ))}
+                                        </div>
+                                    </div>
+                                </motion.div>
+                            </AnimatePresence>
+                        </div>
                     </div>
                 </motion.div>
             </div>

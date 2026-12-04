@@ -6,6 +6,45 @@ from db.schemas_context import CorrectionScope
 
 logger = logging.getLogger(__name__)
 
+# Common English stopwords — excluded when judging whether a rewrite kept
+# the original question's topic.
+_TOPIC_STOPWORDS: frozenset = frozenset(
+    {
+        "the", "and", "for", "are", "but", "not", "you", "your", "yours", "our", "ours",
+        "we", "i", "me", "my", "do", "does", "did", "have", "has", "had", "any", "all",
+        "can", "could", "will", "would", "shall", "should", "what", "which", "who", "whom",
+        "how", "when", "where", "why", "with", "from", "by", "in", "on", "at", "to", "of",
+        "is", "it", "its", "this", "that", "these", "those", "there", "here", "show", "tell",
+        "please", "thanks", "thank", "want", "need", "get", "give", "about", "into", "over",
+        "under", "again", "just", "some", "if", "then", "than", "so", "as", "be", "been",
+        "am", "was", "were", "being", "too", "very", "also", "or", "an", "a", "no", "yes",
+        "us", "them", "they", "their", "he", "she", "his", "her", "him",
+    }
+)
+
+
+def _content_words(text: str) -> set:
+    """Lowercased alphanumeric tokens of length >= 3 that are not stopwords."""
+    return {
+        w
+        for w in re.findall(r"[a-z0-9]+", (text or "").lower())
+        if len(w) >= 3 and w not in _TOPIC_STOPWORDS
+    }
+
+
+def _shares_topic(original: str, rewritten: str) -> bool:
+    """True if the rewrite preserves the original question's topic.
+
+    A correction rule may swap a term ("revenue" -> "recognized revenue"),
+    but it must never replace the whole question with an unrelated one
+    (e.g. a stored rule turning a brand-new question into a previous query).
+    """
+    orig_words = _content_words(original)
+    if len(orig_words) < 3:
+        # Too little signal to judge — allow the rewrite through.
+        return True
+    return bool(orig_words & _content_words(rewritten))
+
 
 class CorrectionRewriter:
     def __init__(self):
@@ -55,9 +94,23 @@ class CorrectionRewriter:
                 # Escape backslashes so the replacement can't be parsed as a
                 # regex group reference (\g<1>, \1, ...) by re.sub.
                 replacement = corrected_term.replace("\\", "\\\\")
-                rewritten = re.sub(
+                candidate = re.sub(
                     pattern, replacement, rewritten, flags=re.IGNORECASE
                 )
+                # Topic guard: a rule must not replace the user's question with
+                # an unrelated one (e.g. a stale rule swapping in a previous
+                # query). If the candidate shares no content words with the
+                # original message, skip the rule and keep the query intact.
+                if not _shares_topic(query, candidate):
+                    logger.warning(
+                        "[CorrectionRewriter] Skipped rule %s: rewrite would change "
+                        "the question's topic ('%s' -> '%s')",
+                        rule.id,
+                        query[:80],
+                        candidate[:80],
+                    )
+                    continue
+                rewritten = candidate
                 corrections_applied.append(
                     {
                         "original": rule.original_term,

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Info, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
+import { Info, ChevronDown, ChevronUp } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 /**
@@ -34,7 +34,7 @@ const ExplanationPanel = ({
   const getConfidenceInfo = (score) => {
     if (score >= 0.8) return { level: 'High', color: 'text-green-400', bg: 'bg-green-500/20' };
     if (score >= 0.5) return { level: 'Medium', color: 'text-yellow-400', bg: 'bg-yellow-500/20' };
-    return { level: 'Low', color: 'text-orange-400', bg: 'bg-orange-500/20' };
+    return { level: 'Low', color: 'text-orange-400', bg: 'bg-accent-primary-light' };
   };
 
   const confidenceInfo = getConfidenceInfo(confidence);
@@ -44,7 +44,7 @@ const ExplanationPanel = ({
       <div className="mt-4 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg">
         <div className="flex items-start gap-2">
           <Info className="w-4 h-4 text-blue-400 mt-0.5 flex-shrink-0" />
-          <p className="text-sm text-gray-300">{explanation}</p>
+          <p className="text-sm text-primary">{explanation}</p>
         </div>
       </div>
     );
@@ -55,16 +55,16 @@ const ExplanationPanel = ({
       {/* Header Button */}
       <button
         onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center justify-between p-4 bg-orange-500/10 hover:bg-orange-500/20 
+        className="w-full flex items-center justify-between p-4 bg-orange-500/10 hover:bg-accent-primary-light 
                    border border-orange-500/30 rounded-lg transition-all duration-200 group"
       >
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-orange-500/20 rounded-lg">
-            <Sparkles className="w-5 h-5 text-orange-400" />
+          <div className="p-2 bg-accent-primary-light rounded-lg">
+            <Info className="w-5 h-5 text-orange-400" />
           </div>
           <div className="text-left">
-            <h3 className="text-sm font-semibold text-white">AI Insights</h3>
-            <p className="text-xs text-gray-400">What does this chart show?</p>
+            <h3 className="text-sm font-semibold text-header">AI Insights</h3>
+            <p className="text-xs text-secondary">What does this chart show?</p>
           </div>
         </div>
         <div className="flex items-center gap-3">
@@ -74,9 +74,9 @@ const ExplanationPanel = ({
             </span>
           )}
           {expanded ? (
-            <ChevronUp className="w-5 h-5 text-gray-400 group-hover:text-orange-400 transition-colors" />
+            <ChevronUp className="w-5 h-5 text-secondary group-hover:text-orange-400 transition-colors" />
           ) : (
-            <ChevronDown className="w-5 h-5 text-gray-400 group-hover:text-orange-400 transition-colors" />
+            <ChevronDown className="w-5 h-5 text-secondary group-hover:text-orange-400 transition-colors" />
           )}
         </div>
       </button>
@@ -95,10 +95,10 @@ const ExplanationPanel = ({
               {/* Main Explanation */}
               {explanation && (
                 <div>
-                  <h4 className="text-xs font-semibold text-gray-400 uppercase mb-2">
+                  <h4 className="text-xs font-semibold text-secondary uppercase mb-2">
                     Summary
                   </h4>
-                  <p className="text-sm text-gray-300 leading-relaxed">
+                  <p className="text-sm text-primary leading-relaxed">
                     {explanation}
                   </p>
                 </div>
@@ -107,14 +107,14 @@ const ExplanationPanel = ({
               {/* Detected Patterns */}
               {patterns.length > 0 && (
                 <div>
-                  <h4 className="text-xs font-semibold text-gray-400 uppercase mb-2">
+                  <h4 className="text-xs font-semibold text-secondary uppercase mb-2">
                     Detected Patterns
                   </h4>
                   <ul className="space-y-2">
                     {patterns.map((pattern, index) => (
                       <li key={index} className="flex items-start gap-2 text-sm">
                         <span className="text-orange-400">•</span>
-                        <span className="text-gray-300">{pattern}</span>
+                        <span className="text-primary">{pattern}</span>
                       </li>
                     ))}
                   </ul>
@@ -124,7 +124,7 @@ const ExplanationPanel = ({
               {/* Confidence Score Details */}
               {confidence > 0 && (
                 <div>
-                  <h4 className="text-xs font-semibold text-gray-400 uppercase mb-2">
+                  <h4 className="text-xs font-semibold text-secondary uppercase mb-2">
                     Confidence Score
                   </h4>
                   <div className="flex items-center gap-3">
@@ -144,7 +144,7 @@ const ExplanationPanel = ({
                       {(confidence * 100).toFixed(0)}%
                     </span>
                   </div>
-                  <p className="text-xs text-gray-400 mt-2">
+                  <p className="text-xs text-secondary mt-2">
                     {confidence >= 0.8 && "High confidence - This chart type is highly suitable for your data."}
                     {confidence >= 0.5 && confidence < 0.8 && "Medium confidence - This chart works well but consider alternatives."}
                     {confidence < 0.5 && "Low confidence - You may want to explore other chart types."}

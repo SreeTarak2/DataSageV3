@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from typing import Optional
 from fastapi import (
@@ -802,6 +803,10 @@ async def get_dataset_kpis(
     persona: Optional[str] = Query(
         None, description="Audience persona: explorer | ceo | analyst | marketing | ops"
     ),
+    filters: Optional[str] = Query(
+        None,
+        description="Cross-filter context as a JSON array of {field, value} entries",
+    ),
     current_user: dict = Depends(get_current_user),
 ):
     """
@@ -815,6 +820,16 @@ async def get_dataset_kpis(
     from services.cache.dashboard_cache_service import dashboard_cache_service
 
     user_id = current_user["id"]
+
+    # Cross-filter context: recomputed over the filtered rows and never cached.
+    parsed_filters = None
+    if filters:
+        try:
+            parsed_filters = json.loads(filters)
+        except Exception:
+            raise HTTPException(status_code=400, detail="filters must be valid JSON")
+        if not isinstance(parsed_filters, list):
+            raise HTTPException(status_code=400, detail="filters must be a JSON array")
 
     # Required fields that must be present in cached KPIs (added in KPI v2 upgrade)
     REQUIRED_KPI_FIELDS = {
@@ -836,7 +851,8 @@ async def get_dataset_kpis(
     force_regenerate = refresh or bool(persona)
 
     # ── 1. Cache check ────────────────────────────────────────────────────────
-    if not force_regenerate:
+    # A filtered view is transient, so it always bypasses the cache.
+    if not force_regenerate and not parsed_filters:
         try:
             cached = await dashboard_cache_service.get_cached_kpis(dataset_id, user_id)
             if cached:
@@ -896,11 +912,58 @@ async def get_dataset_kpis(
             if persona:
                 meta["persona"] = persona
 
+            # ── Cross-filter view: recompute over the filtered rows only ──
+            # Deterministic + cached domain: no LLM call per filter click, and
+            # the slice is never written back to the KPI cache.
+            if parsed_filters:
+                from core.chart_filter import apply_df_filters
+
+                filtered_df = apply_df_filters(df, parsed_filters)
+                if filtered_df.is_empty():
+                    return {
+                        "kpis": [],
+                        "source": "filtered",
+                        "dataset_id": dataset_id,
+                        "filters": parsed_filters,
+                    }
+
+                cached_kpis = await dashboard_cache_service.get_cached_kpis(
+                    dataset_id, user_id
+                )
+                cached_list = (
+                    cached_kpis
+                    if isinstance(cached_kpis, list)
+                    else (cached_kpis or {}).get("kpis", [])
+                )
+                forced_template = next(
+                    (k.get("_template") for k in cached_list if k.get("_template")),
+                    None,
+                )
+
+                kpis = await intelligent_kpi_generator.generate_intelligent_kpis(
+                    df=filtered_df,
+                    domain=domain,
+                    max_kpis=6,
+                    dataset_metadata=meta,
+                    dataset_id=dataset_id,
+                    user_id=user_id,
+                    forced_domain_template_id=forced_template,
+                    deterministic=True,
+                )
+                return {
+                    "kpis": kpis,
+                    "source": "filtered",
+                    "dataset_id": dataset_id,
+                    "filters": parsed_filters,
+                }
+
             kpis = await intelligent_kpi_generator.generate_intelligent_kpis(
                 df=df,
                 domain=domain,
                 max_kpis=6,
                 dataset_metadata=meta,
+                dataset_id=dataset_id,
+                user_id=user_id,
             )
 
             # Persist to cache so subsequent requests are instant
@@ -1710,6 +1773,10 @@ async def process_dataset_chat(
             user_id=current_user["id"],
             conversation_id=body.conversation_id,
             mode=body.mode or "analyst",
+            workspace_id=current_user.get("workspace_id"),
+            preferred_provider=body.provider,
+            preferred_model=body.model,
+            reasoning_effort=body.reasoning_effort,
         )
 
         return {

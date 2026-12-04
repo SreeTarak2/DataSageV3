@@ -123,6 +123,17 @@ async def get_ai_dashboard(
         }
 
     blueprint = dashboard.get("blueprint", {})
+    try:
+        upgraded = await ai_designer_service.design_intelligent_dashboard(
+            dataset_id=dataset_id,
+            user_id=current_user["id"],
+            workspace_id=current_user.get("workspace_id"),
+        )
+        blueprint = upgraded.get("dashboard_blueprint") or blueprint
+    except Exception as exc:
+        # Keep the cached dashboard readable if metadata needed for a safe
+        # deterministic upgrade is unavailable.
+        logger.warning("Could not upgrade cached dashboard %s: %s", dataset_id, exc)
 
     return {
         "dashboard_blueprint": blueprint,

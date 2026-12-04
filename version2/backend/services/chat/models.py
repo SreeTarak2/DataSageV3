@@ -70,6 +70,9 @@ class ChatResult:
     result_table: Optional[Dict[str, Any]] = None
     confidence: str = "ai_analysis"
     reasoning_trace: Optional[List[Dict[str, Any]]] = None
+    # "Show work" payload: the SQL, row count, and provenance behind the answer
+    # so users can verify instead of trusting. None when no SQL ran.
+    show_work: Optional[Dict[str, Any]] = None
     # Cleaning guard (Principle #0): set when the chat refused to analyze
     # data with un-approved, number-changing cleaning actions pending.
     redirect_to: Optional[str] = None  # e.g. "briefing"

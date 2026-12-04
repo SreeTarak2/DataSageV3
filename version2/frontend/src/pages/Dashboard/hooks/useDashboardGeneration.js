@@ -8,7 +8,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { toast } from 'react-hot-toast';
-import { Zap, Sparkles } from 'lucide-react';
+import { Zap } from 'lucide-react';
 import { normalizeDashboardConfig } from '../../../utils/dashboardUtils';
 
 import useDatasetStore from '../../../store/datasetStore';
@@ -69,20 +69,24 @@ const _generateChartTitle = (chartType, chartTypeLabel, xCol, yCol, index) => {
 };
 
 export const useDashboardGeneration = (selectedDataset, datasetData, helpers) => {
-    const { fetchDatasets, isBackendOffline, dashboardConfigs, setDashboardConfig } = useDatasetStore();
+    const { datasets, fetchDatasets, isBackendOffline, dashboardConfigs, setDashboardConfig } = useDatasetStore();
     const selectedDatasetId = selectedDataset?.id || selectedDataset?._id || null;
+    const currentDataset = datasets.find((dataset) =>
+        String(dataset.id || dataset._id) === String(selectedDatasetId)
+    ) || selectedDataset;
     const cachedConfig = selectedDatasetId ? dashboardConfigs[selectedDatasetId] : null;
     const [aiDashboardConfig, setAiDashboardConfig] = useState(cachedConfig);
     const [dashboardLoading, setDashboardLoading] = useState(false);
     const [artifactPreparing, setArtifactPreparing] = useState(false);
-    const isProcessed = Boolean(selectedDataset?.is_processed);
-    const dashboardArtifactStatus = selectedDataset?.artifact_status?.dashboard_design || null;
+    const lifecycleStatus = String(currentDataset?.processing_status || currentDataset?.status || '').toLowerCase();
+    const isProcessed = Boolean(currentDataset?.is_processed) || ['completed', 'success'].includes(lifecycleStatus);
+    const dashboardArtifactStatus = currentDataset?.artifact_status?.dashboard_design || null;
 
     // Deduplication: track in-flight requests and allow cancellation
     const abortControllerRef = useRef(null);
     const isGeneratingRef = useRef(false);
     const artifactPollRef = useRef(null);
-    const selectedDatasetRef = useRef(selectedDataset);
+    const selectedDatasetRef = useRef(currentDataset);
     const helpersRef = useRef(helpers);
     const lastFailureAtRef = useRef(0);
     // Ref mirror of dashboardArtifactStatus so the polling interval can read
@@ -90,8 +94,8 @@ export const useDashboardGeneration = (selectedDataset, datasetData, helpers) =>
     const artifactStatusRef = useRef(dashboardArtifactStatus);
 
     useEffect(() => {
-        selectedDatasetRef.current = selectedDataset;
-    }, [selectedDataset]);
+        selectedDatasetRef.current = currentDataset;
+    }, [currentDataset]);
 
     useEffect(() => {
         helpersRef.current = helpers;
@@ -148,7 +152,7 @@ export const useDashboardGeneration = (selectedDataset, datasetData, helpers) =>
             return;
         }
 
-        if (!currentDataset.is_processed) {
+        if (!isProcessed) {
             console.log('Dataset not processed yet, skipping AI dashboard generation');
             setAiDashboardConfig(null);
             return;
@@ -187,48 +191,68 @@ export const useDashboardGeneration = (selectedDataset, datasetData, helpers) =>
                 signal: controller.signal
             });
 
-            if (response.status === 404) {
-                console.log('AI dashboard route not found, trying dashboard config endpoint');
-                response = await fetch(`/api/dashboard/${selectedDatasetId}/config`, {
+            let dashboardConfig = response.ok ? await response.json() : null;
+            const hasComponents = (payload) => {
+                return [
+                    payload?.dashboard_blueprint?.components,
+                    payload?.components,
+                    payload?.dashboard?.components,
+                ].some((components) => Array.isArray(components) && components.length > 0);
+            };
+
+            // The AI cache route can return HTTP 200 with an empty blueprint.
+            // In that case use the config route, which lazily generates the
+            // blueprint, rather than treating the empty cache as a successful
+            // load and leaving the chart section blank.
+            if (response.status === 404 || (response.ok && !hasComponents(dashboardConfig))) {
+                console.log('AI dashboard cache is missing or empty, trying dashboard config endpoint');
+                const configResponse = await fetch(`/api/dashboard/${selectedDatasetId}/config`, {
                     method: 'GET',
                     credentials: 'include',
                     signal: controller.signal
                 });
+                response = configResponse;
+                if (configResponse.ok) {
+                    dashboardConfig = await configResponse.json();
+                }
             }
 
             if (!response.ok) {
                 throw new Error('Failed to load cached dashboard');
             }
 
-            const dashboardConfig = await response.json();
-            console.log('Cached AI dashboard response:', dashboardConfig);                    if (dashboardConfig.dashboard_blueprint && dashboardConfig.dashboard_blueprint.components) {
-                        const normalized = normalizeDashboardConfig({
-                            components: dashboardConfig.dashboard_blueprint.components || [],
-                            layout_grid: dashboardConfig.dashboard_blueprint.layout_grid || "repeat(4, 1fr)",
-                            design_pattern: dashboardConfig.design_pattern,
-                            pattern_name: dashboardConfig.pattern_name,
-                            reasoning: dashboardConfig.reasoning,
-                            dashboard_story: dashboardConfig.dashboard_blueprint.dashboard_story || '',
-                        });
-                        setAiDashboardConfig(normalized);
-                        setDashboardConfig(selectedDatasetId, normalized);
-                        return;
-                    }
+            console.log('Cached AI dashboard response:', dashboardConfig);
+            if (
+                Array.isArray(dashboardConfig.dashboard_blueprint?.components)
+                && dashboardConfig.dashboard_blueprint.components.length > 0
+            ) {
+                const normalized = normalizeDashboardConfig({
+                    components: dashboardConfig.dashboard_blueprint.components,
+                    layout_grid: dashboardConfig.dashboard_blueprint.layout_grid || "repeat(4, 1fr)",
+                    design_pattern: dashboardConfig.design_pattern,
+                    pattern_name: dashboardConfig.pattern_name,
+                    reasoning: dashboardConfig.reasoning,
+                    dashboard_story: dashboardConfig.dashboard_blueprint.dashboard_story || '',
+                });
+                setAiDashboardConfig(normalized);
+                setDashboardConfig(selectedDatasetId, normalized);
+                return;
+            }
 
-                    if (Array.isArray(dashboardConfig.components) && dashboardConfig.components.length > 0) {
-                        const normalized = normalizeDashboardConfig({
-                            components: dashboardConfig.components,
-                            layout_grid: dashboardConfig.layout_grid || "repeat(4, 1fr)",
-                            design_pattern: dashboardConfig.design_pattern,
-                            pattern_name: dashboardConfig.pattern_name,
-                            reasoning: dashboardConfig.reasoning,
-                            summary: dashboardConfig.summary,
-                            dashboard_story: dashboardConfig.dashboard_blueprint?.dashboard_story || '',
-                        });
-                        setAiDashboardConfig(normalized);
-                        setDashboardConfig(selectedDatasetId, normalized);
-                        return;
-                    }
+            if (Array.isArray(dashboardConfig.components) && dashboardConfig.components.length > 0) {
+                const normalized = normalizeDashboardConfig({
+                    components: dashboardConfig.components,
+                    layout_grid: dashboardConfig.layout_grid || "repeat(4, 1fr)",
+                    design_pattern: dashboardConfig.design_pattern,
+                    pattern_name: dashboardConfig.pattern_name,
+                    reasoning: dashboardConfig.reasoning,
+                    summary: dashboardConfig.summary,
+                    dashboard_story: dashboardConfig.dashboard_blueprint?.dashboard_story || '',
+                });
+                setAiDashboardConfig(normalized);
+                setDashboardConfig(selectedDatasetId, normalized);
+                return;
+            }
 
             const componentsArray = dashboardConfig.dashboard?.components || dashboardConfig.components;
             if (componentsArray) {
@@ -270,7 +294,7 @@ export const useDashboardGeneration = (selectedDataset, datasetData, helpers) =>
                 setDashboardLoading(false);
             }
         }
-    }, [selectedDatasetId]);
+    }, [selectedDatasetId, isProcessed]);
 
     const generateAiDashboard = useCallback(async (forceRegenerate = false) => {
         const currentDataset = selectedDatasetRef.current;
@@ -287,7 +311,7 @@ export const useDashboardGeneration = (selectedDataset, datasetData, helpers) =>
             return;
         }
 
-        if (!currentDataset.is_processed) {
+        if (!isProcessed) {
             console.log('Dataset not processed yet, skipping AI dashboard generation');
             setAiDashboardConfig(null);
             return;
@@ -330,7 +354,9 @@ export const useDashboardGeneration = (selectedDataset, datasetData, helpers) =>
                     credentials: 'include',
                     body: JSON.stringify({
                         force_regenerate: !!forceRegenerate,
-                        redesign_mode: forceRegenerate ? 'layout' : 'full',
+                        // The Redesign action should rerun metric and chart
+                        // selection, not only rearrange the cached components.
+                        redesign_mode: 'full',
                     }),
                     signal: controller.signal
                 });
@@ -340,7 +366,10 @@ export const useDashboardGeneration = (selectedDataset, datasetData, helpers) =>
                     lastDashboardConfig = dashboardConfig;
                     console.log('AI Designer response:', dashboardConfig);
 
-                    if (dashboardConfig.dashboard_blueprint && dashboardConfig.dashboard_blueprint.components) {
+                    if (
+                        Array.isArray(dashboardConfig.dashboard_blueprint?.components)
+                        && dashboardConfig.dashboard_blueprint.components.length > 0
+                    ) {
                         const normalized = normalizeDashboardConfig({
                             components: dashboardConfig.dashboard_blueprint.components || [],
                             layout_grid: dashboardConfig.dashboard_blueprint.layout_grid || "repeat(4, 1fr)",
@@ -460,13 +489,12 @@ export const useDashboardGeneration = (selectedDataset, datasetData, helpers) =>
                         toast.success('AI Dashboard generated successfully!', {
                             id: 'dashboard-generated',
                             duration: 3000,
-                            icon: React.createElement(Sparkles, { size: 16 }),
                         });
                     }
                 }, 100);
             }
         }
-    }, [selectedDatasetId]);
+    }, [selectedDatasetId, isProcessed]);
 
     const handleRegenerate = useCallback(() => {
         // Plain retry of full dashboard generation (used by the generation-failed empty state)
@@ -485,6 +513,60 @@ export const useDashboardGeneration = (selectedDataset, datasetData, helpers) =>
     }, [selectedDatasetId, resetGenerationState, clearArtifactPoll]);
 
     const lastAutoGenerationKeyRef = useRef(null);
+    const fallbackChartsFiredRef = useRef(new Set());
+
+    // A cached blueprint can legitimately contain only KPI/table components —
+    // or the design call can fail while charts are still available from the
+    // deterministic chart-recommendation path. Recover the charts endpoint
+    // instead of rendering a dashboard with no visual analytics at all.
+    useEffect(() => {
+        fallbackChartsFiredRef.current = new Set();
+    }, [selectedDatasetId]);
+
+    useEffect(() => {
+        if (!selectedDatasetId || !isProcessed || dashboardLoading) return;
+
+        const components = Array.isArray(aiDashboardConfig?.components)
+            ? aiDashboardConfig.components
+            : [];
+        if (components.some((component) => component?.type === 'chart')) return;
+        if (fallbackChartsFiredRef.current.has(selectedDatasetId)) return;
+
+        let cancelled = false;
+        (async () => {
+            try {
+                const response = await fetch(`/api/dashboard/${selectedDatasetId}/charts`, {
+                    method: 'GET',
+                    credentials: 'include',
+                });
+                if (!response.ok) return;
+                const payload = await response.json();
+                const charts = Array.isArray(payload?.charts) ? payload.charts : [];
+                if (cancelled || charts.length === 0) return;
+                // Mark only after a successful result. React StrictMode runs
+                // effects twice (mount → cleanup → mount); marking up front
+                // would make the cancelled first pass swallow the recovery.
+                fallbackChartsFiredRef.current.add(selectedDatasetId);
+
+                const normalized = normalizeDashboardConfig({
+                    ...(aiDashboardConfig || {}),
+                    components: [
+                        ...components,
+                        ...charts.map((chart) => ({ ...chart, type: 'chart' })),
+                    ],
+                    layout_grid: aiDashboardConfig?.layout_grid || 'repeat(4, 1fr)',
+                });
+                setAiDashboardConfig(normalized);
+                setDashboardConfig(selectedDatasetId, normalized);
+            } catch (error) {
+                console.warn('Could not recover chart components for dashboard:', error);
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedDatasetId, isProcessed, dashboardLoading, aiDashboardConfig, setDashboardConfig]);
 
     useEffect(() => {
         if (!selectedDatasetId || !isProcessed) {
@@ -563,6 +645,10 @@ export const useDashboardGeneration = (selectedDataset, datasetData, helpers) =>
                 abortControllerRef.current.abort();
                 isGeneratingRef.current = false;
             }
+            // The abort above is followed by a remount in React StrictMode.
+            // Reset the one-shot load guard so the remount actually retries
+            // instead of leaving the dashboard with no charts forever.
+            lastAutoGenerationKeyRef.current = null;
         };
     }, [selectedDatasetId, clearArtifactPoll]);
 

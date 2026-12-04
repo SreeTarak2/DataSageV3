@@ -49,7 +49,7 @@ const CircularProgress = ({ score, label, subLabel, color, icon: Icon }) => {
         </svg>
         {/* Center Text */}
         <div className="absolute inset-0 flex items-center justify-center">
-          <span className="text-sm font-bold text-white">{(score * 100).toFixed(0)}%</span>
+          <span className="text-sm font-bold text-header">{(score * 100).toFixed(0)}%</span>
         </div>
       </div>
 
@@ -99,7 +99,7 @@ const DataQualityIndicator = ({ data = {} }) => {
     <motion.div 
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className="max-w-md w-full bg-[#1e232f] border border-slate-800/60 rounded-3xl p-6 shadow-2xl relative overflow-hidden font-sans"
+      className="max-w-md w-full bg-[#1e232f] border border-border rounded-3xl p-6 shadow-2xl relative overflow-hidden font-sans"
     >
       {/* Background Glow Effect */}
       <div className="absolute top-0 right-0 w-64 h-64 bg-cyan-500/5 rounded-full blur-3xl -z-0 pointer-events-none" />
@@ -109,7 +109,7 @@ const DataQualityIndicator = ({ data = {} }) => {
         <div>
           <h2 className="text-slate-400 text-xs font-bold tracking-wider uppercase mb-1">Customer Data Health</h2>
           <div className="flex items-baseline gap-3">
-            <span className="text-5xl font-light text-white tracking-tight">
+            <span className="text-5xl font-light text-header tracking-tight">
               {(overall_score * 100).toFixed(0)}
             </span>
             <div className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-cyan-500 text-slate-900`}>
@@ -175,9 +175,9 @@ const DataQualityIndicator = ({ data = {} }) => {
       </div>
 
       {/* Footer: Freshness & Meta */}
-      <div className="border-t border-slate-800/80 pt-5 z-10 relative">
+      <div className="border-t border-border/80 pt-5 z-10 relative">
         <div className="flex justify-between items-end mb-2">
-          <div className="flex items-center gap-2 text-slate-300 text-sm font-medium">
+          <div className="flex items-center gap-2 text-primary text-sm font-medium">
              <Activity className="w-4 h-4 text-cyan-400" />
              Data Freshness
           </div>
@@ -185,7 +185,7 @@ const DataQualityIndicator = ({ data = {} }) => {
         </div>
         
         {/* Freshness Bar */}
-        <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden mb-4">
+        <div className="h-1.5 w-full bg-elevated rounded-full overflow-hidden mb-4">
           <motion.div 
             initial={{ width: 0 }}
             animate={{ width: '85%' }}

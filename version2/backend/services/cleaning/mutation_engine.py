@@ -47,6 +47,7 @@ from typing import Any
 import polars as pl
 
 from db.database import get_database
+from db.tenant_guard import tenant_scope_query
 from services.pipeline.date_fixer import apply_date_coercion
 from services.pipeline.category_fixer import apply_merge_values
 from services.pipeline.unpivot_fixer import apply_unpivot
@@ -449,7 +450,7 @@ async def _refresh_downstream(
 
         # ── 3. Update uploads doc ───────────────────────────────────────
         await db.uploads.update_one(
-            {"_id": dataset_id},
+            tenant_scope_query("uploads", {"_id": dataset_id}, workspace_id, user_id),
             {
                 "$set": {
                     "metadata": sanitized_metadata,
@@ -469,7 +470,9 @@ async def _refresh_downstream(
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         if profile_dict:
             await db.dataset_profiles.update_one(
-                {"dataset_id": dataset_id},
+                tenant_scope_query(
+                    "dataset_profiles", {"dataset_id": dataset_id}, workspace_id, user_id
+                ),
                 {
                     "$set": {
                         "dataset_id": dataset_id,
@@ -484,7 +487,9 @@ async def _refresh_downstream(
             )
         if intel_dict:
             await db.dataset_intelligence.update_one(
-                {"dataset_id": dataset_id},
+                tenant_scope_query(
+                    "dataset_intelligence", {"dataset_id": dataset_id}, workspace_id, user_id
+                ),
                 {
                     "$set": {
                         "dataset_id": dataset_id,
@@ -529,7 +534,7 @@ async def _refresh_downstream(
             logger.debug("[Mutation] dashboard cache invalidation skipped: %s", e)
 
         await db.uploads.update_one(
-            {"_id": dataset_id},
+            tenant_scope_query("uploads", {"_id": dataset_id}, workspace_id, user_id),
             {
                 "$set": {
                     "mutation_status": "ok",
@@ -550,7 +555,7 @@ async def _refresh_downstream(
         )
         try:
             await db.uploads.update_one(
-                {"_id": dataset_id},
+                tenant_scope_query("uploads", {"_id": dataset_id}, workspace_id, user_id),
                 {
                     "$set": {
                         "mutation_status": "error",
@@ -564,7 +569,8 @@ async def _refresh_downstream(
     finally:
         try:
             await db.uploads.update_one(
-                {"_id": dataset_id}, {"$unset": {"mutation_lock": ""}}
+                tenant_scope_query("uploads", {"_id": dataset_id}, workspace_id, user_id),
+                {"$unset": {"mutation_lock": ""}},
             )
         except Exception:
             pass
@@ -590,7 +596,9 @@ async def _execute_under_lock(
     Returns ``(manifest, changed_any, warnings, processed_indices)``.
     """
     db = get_database()
-    doc = await db.uploads.find_one({"_id": dataset_id})
+    doc = await db.uploads.find_one(
+        tenant_scope_query("uploads", {"_id": dataset_id}, workspace_id, user_id)
+    )
     if not doc:
         raise ValueError("Dataset not found")
 
@@ -615,7 +623,12 @@ async def _execute_under_lock(
 
     # ── CAS mutation lock ────────────────────────────────────────────────
     lock_result = await db.uploads.update_one(
-        {"_id": dataset_id, "mutation_lock": {"$exists": False}},
+        tenant_scope_query(
+            "uploads",
+            {"_id": dataset_id, "mutation_lock": {"$exists": False}},
+            workspace_id,
+            user_id,
+        ),
         {"$set": {"mutation_lock": {"user_id": user_id, "started_at": _now_iso()}}},
     )
     if lock_result.modified_count == 0:
@@ -641,12 +654,13 @@ async def _execute_under_lock(
             processed_indices.append(idx)
 
         await db.uploads.update_one(
-            {"_id": dataset_id}, {"$set": {"cleaning_manifest": manifest}}
+            tenant_scope_query("uploads", {"_id": dataset_id}, workspace_id, user_id),
+            {"$set": {"cleaning_manifest": manifest}},
         )
 
         if changed_any:
             await db.uploads.update_one(
-                {"_id": dataset_id},
+                tenant_scope_query("uploads", {"_id": dataset_id}, workspace_id, user_id),
                 {"$set": {"mutation_status": "running", "mutation_error": None}},
             )
             # Lock is released by _refresh_downstream when it finishes.
@@ -665,7 +679,7 @@ async def _execute_under_lock(
         else:
             # No data change — nothing to refresh; release the lock now.
             await db.uploads.update_one(
-                {"_id": dataset_id},
+                tenant_scope_query("uploads", {"_id": dataset_id}, workspace_id, user_id),
                 {
                     "$set": {"mutation_status": "ok", "mutation_error": None},
                     "$unset": {"mutation_lock": ""},
@@ -678,7 +692,8 @@ async def _execute_under_lock(
         # Release the lock on any failure so the dataset isn't stuck.
         try:
             await db.uploads.update_one(
-                {"_id": dataset_id}, {"$unset": {"mutation_lock": ""}}
+                tenant_scope_query("uploads", {"_id": dataset_id}, workspace_id, user_id),
+                {"$unset": {"mutation_lock": ""}},
             )
         except Exception:
             pass
@@ -734,7 +749,9 @@ async def run_bulk_mutation(
     ``(manifest, changed, warnings, processed_indices, mutation_status)``.
     """
     db = get_database()
-    doc = await db.uploads.find_one({"_id": dataset_id})
+    doc = await db.uploads.find_one(
+        tenant_scope_query("uploads", {"_id": dataset_id}, workspace_id, user_id)
+    )
     if not doc:
         raise ValueError("Dataset not found")
 

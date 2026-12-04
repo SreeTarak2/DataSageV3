@@ -10,6 +10,70 @@
 
 @import "tailwindcss";
 
+/* ── Tailwind v4 theme ──────────────────────────────────────────────────────
+   Maps the design tokens to Tailwind's theme namespace so utilities resolve:
+   bg-surface, text-muted, border-border, bg-accent-primary/10 (opacity
+   modifiers work via color-mix), ring-ring, bg-card, bg-popover, etc.
+   Without this block, v4 generates none of these classes. */
+@theme {
+  /* Surfaces */
+  --color-bg-primary: var(--bg-primary);
+  --color-bg-secondary: var(--bg-secondary);
+  --color-bg-surface: var(--bg-surface);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-bg-active: var(--bg-active);
+  --color-bg-overlay: var(--bg-overlay);
+  /* Borders */
+  --color-border: var(--border);
+  --color-border-hover: var(--border-hover);
+  --color-border-strong: var(--border-strong);
+  /* Text */
+  --color-text-header: var(--text-header);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-text-disabled: var(--text-disabled);
+  /* Accents */
+  --color-accent-primary: var(--accent-primary);
+  --color-accent-primary-hover: var(--accent-primary-hover);
+  --color-accent-primary-light: var(--accent-primary-light);
+  --color-accent-secondary: var(--accent-secondary);
+  --color-accent-secondary-light: var(--accent-secondary-light);
+  --color-accent-success: var(--accent-success);
+  --color-accent-warning: var(--accent-warning);
+  --color-accent-error: var(--accent-error);
+  /* shadcn-style primitive names (used by components/ui/*) */
+  --color-background: var(--bg-primary);
+  --color-foreground: var(--text-primary);
+  --color-card: var(--bg-surface);
+  --color-card-foreground: var(--text-primary);
+  --color-popover: var(--bg-elevated);
+  --color-popover-foreground: var(--text-primary);
+  --color-muted: var(--bg-elevated);
+  --color-muted-foreground: var(--text-muted);
+  --color-accent: var(--bg-active);
+  --color-accent-foreground: var(--text-primary);
+  --color-destructive: var(--accent-error);
+  --color-destructive-foreground: #ffffff;
+  --color-ring: var(--accent-secondary);
+  --color-input: var(--border);
+  /* App-specific: bg-primary stays the page background (71 usages);
+     the brand CTA color is accent-primary */
+  --color-primary: var(--bg-primary);
+  --color-primary-foreground: var(--text-primary);
+  --color-secondary: var(--bg-secondary);
+  --color-secondary-foreground: var(--text-secondary);
+  /* Type + radius scale */
+  --font-sans: var(--font-sans);
+  --font-display: "Space Grotesk", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+}
+
 @variant dark (&:where(.dark, .dark *));
 @variant light (&:where(.light, .light *));
 
@@ -21,11 +85,11 @@
   /* Phase2: The Precision Ledger Palette */
   --p2-cyan: #00f0ff;
   --p2-cyan-hover: #00d8e6;
-  --p2-bg: #0d0d0f;
-  --p2-surface: #18181a;
-  --p2-border: rgba(255, 255, 255, 0.1);
-  --p2-text: #f0f2f5;
-  --p2-slate: #a8b3cf;
+  --p2-bg: #0A0A0A;
+  --p2-surface: #101012;
+  --p2-border: rgba(255, 255, 255, 0.08);
+  --p2-text: #FFFFFF;
+  --p2-slate: #B0B0B0;
 
   /* Legacy mapping for compatibility */
   --color-primary: #0F1419;
@@ -34,6 +98,11 @@
   --color-accent-hover: #EA580C;
   --accent-primary: #F97316;
   --accent-primary-hover: #EA580C;
+  --accent-primary-light: rgba(249, 115, 22, 0.15);
+  --accent-secondary: #2DD4BF;
+  --accent-success: #34D399;
+  --accent-warning: #FBBF24;
+  --accent-error: #F87171;
   --color-success: #10B981;
   --color-warning: #EF5A4C;
 
@@ -49,13 +118,14 @@
   --border: var(--p2-border);
   --border-hover: rgba(255, 255, 255, 0.2);
   --border-strong: rgba(255, 255, 255, 0.3);
-  --border-interactive: var(--p2-cyan);
+  --border-interactive: rgba(45, 212, 191, 0.45);
+  --accent-secondary-light: rgba(45, 212, 191, 0.12);
 
   /* Text - Phase2 High Contrast */
   --text-header: var(--p2-text);
   --text-primary: #E5E5E5;
   --text-secondary: var(--p2-slate);
-  --text-muted: #737373;
+  --text-muted: #8E8E96;
   --text-disabled: #4B4B4B;
   --text-inverse: #000000;
 
@@ -77,13 +147,30 @@
 
   /* Typography */
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
-  --font-display: "Inter", system-ui, -apple-system, sans-serif; /* Satoshi fallback */
-  --font-mono: "Space Grotesk", "IBM Plex Mono", monospace;
+  --font-display: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --font-heading: "Inter", system-ui, -apple-system, sans-serif;
 
   /* Component specific */
   --card-bg: var(--p2-surface);
   --card-border: var(--p2-border);
+
+  /* Vars that were referenced but never defined (dead until now) */
+  --bg-active: #27272A;
+  --bg-overlay: rgba(0, 0, 0, 0.9);
+  --text-tertiary: #8E8E96;
+  --text-placeholder: #8E8E96;
+  --text-active: #F97316;
+  --accent-purple: #F97316;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.15);
+  --card-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+
+  /* Dark-theme shadows (default theme is dark; .light overrides below) */
+  --shadow-hover: 0 8px 20px -6px rgba(0, 0, 0, 0.5);
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 10px 15px -3px rgba(0, 0, 0, 0.4), 0 4px 6px -2px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 10px 10px -5px rgba(0, 0, 0, 0.4);
+  --shadow-xl: 0 25px 30px -5px rgba(0, 0, 0, 0.6), 0 15px 15px -5px rgba(0, 0, 0, 0.5);
 }
 
 .light {
@@ -108,11 +195,24 @@
 
   --text-header: var(--p2-text);
   --text-primary: #1e293b;
-  --text-secondary: var(--p2-slate);
-  --text-muted: #94a3b8;
-  --text-disabled: #cbd5e1;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --text-disabled: #94a3b8;
 
-  --accent-primary-light: rgba(249, 115, 22, 0.08);
+  --accent-primary-light: rgba(249, 115, 22, 0.1);
+  --accent-orange-light: rgba(249, 115, 22, 0.1);
+  --accent-purple: #F97316;
+  --accent-secondary: #0D9488;
+  --accent-secondary-light: rgba(13, 148, 136, 0.12);
+  --accent-success: #059669;
+  --accent-warning: #D97706;
+  --accent-error: #DC2626;
+
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 4px 12px -2px rgba(15, 23, 42, 0.08), 0 2px 6px -2px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 12px 28px -6px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.06);
+  --shadow-xl: 0 20px 36px -8px rgba(15, 23, 42, 0.14), 0 8px 16px -6px rgba(15, 23, 42, 0.06);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -328,20 +428,8 @@ body {
   cursor: not-allowed;
 }
 
-/* Primary: High Contrast (Linear/Stripe Style) */
-.btn-primary {
-  background-color: var(--text-header);
-  color: var(--bg-primary);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-
-.btn-primary:hover:not(:disabled) {
-  transform: translateY(-1.5px);
-  box-shadow: 0 8px 16px -4px rgba(0, 0, 0, 0.3);
-  background-color: #FFFFFF;
-}
-
-/* Accent: Brand Energy (Signal Orange) */
+/* Accent: Brand Energy (Signal Orange) — the single .btn-primary definition
+   lives further down; this earlier white variant was dead (later one won). */
 .btn-accent {
   background-color: var(--accent-primary);
   color: white;
@@ -456,10 +544,11 @@ input[type="password"]:focus,
 input[type="number"]:focus,
 textarea:focus,
 select:focus {
-  outline: none;
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(15, 20, 25, 0.1);
+  border-color: var(--accent-secondary);
+  box-shadow: 0 0 0 3px var(--accent-secondary-light);
 }
+/* Keyboard focus still gets the global :focus-visible outline (end of file);
+   mouse focus gets the border + ring above. */
 
 input[type="text"]:disabled,
 input[type="email"]:disabled,
@@ -625,45 +714,9 @@ textarea {
   }
 }
 
-.dark {
-  --bg-primary: #0A0A0A;
-  --bg-secondary: #111113;
-  --bg-surface: #101012;
-  --bg-elevated: #1C1C1F;
-  --bg-active: #27272A;
-  --bg-overlay: rgba(0, 0, 0, 0.9);
-
-  /* Borders */
-  --border: rgba(255, 255, 255, 0.08);
-  --border-hover: rgba(255, 255, 255, 0.12);
-  --border-strong: rgba(255, 255, 255, 0.2);
-  --border-interactive: #F97316;
-
-  /* Text - Enhanced Brightness */
-  --text-header: #FFFFFF;
-  --text-primary: #E5E5E5;
-  --text-secondary: #B0B0B0;
-  --text-muted: #737373;
-  --text-active: #F97316;
-
-  /* Shadows - Dark Optimized */
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 10px 15px -3px rgba(0, 0, 0, 0.4), 0 4px 6px -2px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 10px 10px -5px rgba(0, 0, 0, 0.4);
-  --shadow-xl: 0 25px 30px -5px rgba(0, 0, 0, 0.6), 0 15px 15px -5px rgba(0, 0, 0, 0.5);
-  --shadow-premium: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 10px 10px -5px rgba(0, 0, 0, 0.4);
-
-  /* Accents */
-  --accent-primary: #F97316;
-  --accent-primary-hover: #EA580C;
-  --accent-primary-light: rgba(249, 115, 22, 0.15);
-  --accent-purple: #F97316;
-  --accent-orange-light: rgba(249, 115, 22, 0.15);
-
-  /* Component specific */
-  --card-bg: #101012;
-  --card-border: rgba(255, 255, 255, 0.08);
-}
+/* NOTE: dark is the default theme, so its values live in :root above.
+   .light overrides them. The old .dark override block was removed to keep
+   one source of truth. */
 
 /* ═══════════════════════════════════════════════════════════════════════════
    BASE STYLES
@@ -806,322 +859,6 @@ textarea {
   border-color: var(--accent-secondary);
 }
 
-/* Emerald status */
-.bg-emerald-500\/10 {
-  background-color: rgba(63, 185, 80, 0.1);
-}
-
-.bg-emerald-500\/15 {
-  background-color: rgba(63, 185, 80, 0.15);
-}
-
-.bg-emerald-500\/20 {
-  background-color: rgba(63, 185, 80, 0.2);
-}
-
-.text-emerald-400 {
-  color: var(--accent-success);
-}
-
-.text-emerald-500 {
-  color: var(--accent-success);
-}
-
-.border-emerald-500\/15 {
-  border-color: rgba(63, 185, 80, 0.15);
-}
-
-.border-emerald-500\/30 {
-  border-color: rgba(63, 185, 80, 0.3);
-}
-
-/* Red status */
-.bg-red-500\/5 {
-  background-color: rgba(235, 87, 87, 0.05);
-}
-
-.bg-red-500\/10 {
-  background-color: rgba(235, 87, 87, 0.1);
-}
-
-.bg-red-500\/15 {
-  background-color: rgba(235, 87, 87, 0.15);
-}
-
-.text-red-400 {
-  color: var(--accent-error);
-}
-
-.text-red-500 {
-  color: var(--accent-error);
-}
-
-.border-red-500\/25 {
-  border-color: rgba(235, 87, 87, 0.25);
-}
-
-.border-red-500\/30 {
-  border-color: rgba(235, 87, 87, 0.3);
-}
-
-/* Amber status */
-.bg-amber-500\/10 {
-  background-color: rgba(242, 153, 74, 0.1);
-}
-
-.bg-amber-500\/15 {
-  background-color: rgba(242, 153, 74, 0.15);
-}
-
-.text-amber-400 {
-  color: var(--accent-warning);
-}
-
-.border-amber-500\/15 {
-  border-color: rgba(242, 153, 74, 0.15);
-}
-
-/* Slate */
-.bg-slate-700\/40 {
-  background-color: rgba(51, 65, 85, 0.4);
-}
-
-.text-slate-400 {
-  color: var(--text-secondary);
-}
-
-.text-slate-500 {
-  color: var(--text-muted);
-}
-
-/* Blue accent */
-.bg-blue-500\/10 {
-  background-color: rgba(47, 128, 237, 0.1);
-}
-
-.bg-blue-500\/15 {
-  background-color: rgba(47, 128, 237, 0.15);
-}
-
-.bg-blue-500\/20 {
-  background-color: rgba(47, 128, 237, 0.2);
-}
-
-.text-blue-400 {
-  color: var(--accent-primary);
-}
-
-.text-blue-500 {
-  color: var(--accent-primary);
-}
-
-.border-blue-500\/15 {
-  border-color: rgba(47, 128, 237, 0.15);
-}
-
-.border-blue-500\/20 {
-  border-color: rgba(47, 128, 237, 0.2);
-}
-
-.border-blue-500\/30 {
-  border-color: rgba(47, 128, 237, 0.3);
-}
-
-/* Teal */
-.text-teal-400 {
-  color: var(--accent-secondary);
-}
-
-.text-teal-600 {
-  color: var(--accent-secondary);
-}
-
-.bg-teal-500\/10 {
-  background-color: rgba(20, 184, 166, 0.1);
-}
-
-.bg-teal-500\/20 {
-  background-color: rgba(20, 184, 166, 0.2);
-}
-
-.border-teal-500\/30 {
-  border-color: rgba(20, 184, 166, 0.3);
-}
-
-/* Purple (still available but not primary) */
-.bg-orange-500\/10 {
-  background-color: rgba(187, 107, 217, 0.1);
-}
-
-.bg-orange-500\/15 {
-  background-color: rgba(187, 107, 217, 0.15);
-}
-
-.bg-orange-500\/5 {
-  background-color: rgba(187, 107, 217, 0.05);
-}
-
-.text-orange-400 {
-  color: var(--accent-purple);
-}
-
-.border-orange-500\/15 {
-  border-color: rgba(187, 107, 217, 0.15);
-}
-
-.text-orange-lighter {
-  color: var(--accent-purple);
-}
-
-/* Ocean (legacy - mapped to blue now) */
-.text-ocean {
-  color: var(--accent-primary);
-}
-
-.bg-ocean\/10 {
-  background-color: rgba(47, 128, 237, 0.1);
-}
-
-.bg-ocean\/20 {
-  background-color: rgba(47, 128, 237, 0.2);
-}
-
-.border-ocean\/20 {
-  border-color: rgba(47, 128, 237, 0.2);
-}
-
-/* Focus rings */
-.focus\:ring-ocean\/50:focus {
-  --tw-ring-color: rgba(47, 128, 237, 0.5);
-}
-
-/* Pearl variants */
-.border-pearl\/10 {
-  border-color: rgba(0, 0, 0, 0.1);
-}
-
-.border-pearl\/20 {
-  border-color: rgba(0, 0, 0, 0.2);
-}
-
-.border-pearl\/5 {
-  border-color: rgba(0, 0, 0, 0.05);
-}
-
-.hover\:text-pearl:hover {
-  color: var(--text-header);
-}
-
-/* Midnight light */
-.bg-midnight-light {
-  background-color: var(--bg-elevated);
-}
-
-/* Slate dark */
-.border-slate-700\/40 {
-  border-color: var(--border);
-}
-
-.border-slate-700\/60 {
-  border-color: var(--border-hover);
-}
-
-.bg-slate-800\/60 {
-  background-color: var(--bg-elevated);
-}
-
-.bg-slate-800\/50 {
-  background-color: var(--bg-surface);
-}
-
-/* Slate border variants */
-.border-slate-200\/50 {
-  border-color: var(--border);
-}
-
-.border-slate-100\/50 {
-  border-color: var(--border);
-}
-
-/* Rose */
-.bg-rose-500\/15 {
-  background-color: rgba(235, 87, 87, 0.15);
-}
-
-.border-rose-500\/30 {
-  border-color: rgba(235, 87, 87, 0.3);
-}
-
-/* White scale utilities */
-.text-white-50 {
-  color: rgba(255, 255, 255, 0.5);
-}
-
-.text-white-70 {
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.text-white-80 {
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.text-white-90 {
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.bg-white\/5 {
-  background-color: rgba(255, 255, 255, 0.05);
-}
-
-.bg-white\/10 {
-  background-color: rgba(255, 255, 255, 0.1);
-}
-
-.bg-white\/20 {
-  background-color: rgba(255, 255, 255, 0.2);
-}
-
-.border-white\/10 {
-  border-color: rgba(255, 255, 255, 0.1);
-}
-
-.border-white\/20 {
-  border-color: rgba(255, 255, 255, 0.2);
-}
-
-.border-white\/5 {
-  border-color: rgba(255, 255, 255, 0.05);
-}
-
-/* Black scale utilities (for light mode contrast) */
-.text-black-50 {
-  color: rgba(0, 0, 0, 0.5);
-}
-
-.text-black-70 {
-  color: rgba(0, 0, 0, 0.7);
-}
-
-.bg-black\/5 {
-  background-color: rgba(0, 0, 0, 0.05);
-}
-
-.bg-black\/10 {
-  background-color: rgba(0, 0, 0, 0.1);
-}
-
-.bg-black\/20 {
-  background-color: rgba(0, 0, 0, 0.2);
-}
-
-.border-black\/10 {
-  border-color: rgba(0, 0, 0, 0.1);
-}
-
-.border-black\/20 {
-  border-color: rgba(0, 0, 0, 0.2);
-}
-
 /* Chat textarea scrollbar */
 .chat-textarea {
   scrollbar-width: thin;
@@ -1217,11 +954,7 @@ textarea {
   --page-muted: var(--text-muted);
 }
 
-.dark {
-  --page-bg: var(--bg-primary);
-  --page-text: var(--text-header);
-  --page-muted: var(--text-muted);
-}
+
 
 /* ═══════════════════════════════════════════════════════════════════════════
    DATA TABLE STYLES — Modern Data Grid
@@ -1784,22 +1517,22 @@ textarea {
    ═══════════════════════════════════════════════════════════════════════════ */
 
 :root {
-  /* Chart color palette — 8 colors, accessible in light + dark */
-  --chart-1: #5B57F8;
-  --chart-2: #0EA47A;
-  --chart-3: #E09B2D;
-  --chart-4: #E05D5D;
-  --chart-5: #E85002;
+  /* Chart palette — teal accent first, one brand orange, no rogue #E85002 */
+  --chart-1: #2DD4BF;
+  --chart-2: #F59E0B;
+  --chart-3: #EC4899;
+  --chart-4: #3B82F6;
+  --chart-5: #10B981;
   --chart-6: #06B6D4;
   --chart-7: #F97316;
   --chart-8: #84CC16;
 
-  /* Chart structural */
-  --chart-grid: rgba(0, 0, 0, 0.06);
-  --chart-axis: rgba(0, 0, 0, 0.25);
-  --chart-tooltip-bg: #FFFFFF;
-  --chart-tooltip-border: rgba(0, 0, 0, 0.10);
-  --chart-tooltip-shadow: 0 4px 24px rgba(0, 0, 0, 0.12);
+  /* Chart structural (dark defaults; .light overrides) */
+  --chart-grid: rgba(255, 255, 255, 0.06);
+  --chart-axis: rgba(255, 255, 255, 0.25);
+  --chart-tooltip-bg: #1A1A1C;
+  --chart-tooltip-border: rgba(255, 255, 255, 0.10);
+  --chart-tooltip-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
 
   /* Chart sizing */
   --chart-height-sm: 200px;
@@ -1808,17 +1541,20 @@ textarea {
   --chart-radius: 4px;
 
   /* Trend colors */
-  --chart-trend-up: #0EA47A;
-  --chart-trend-down: #E05D5D;
-  --chart-trend-neutral: #6B7280;
+  --chart-trend-up: #34D399;
+  --chart-trend-down: #F87171;
+  --chart-trend-neutral: #9CA3AF;
 }
 
-.dark {
-  --chart-grid: rgba(255, 255, 255, 0.06);
-  --chart-axis: rgba(255, 255, 255, 0.25);
-  --chart-tooltip-bg: #1A1A1C;
-  --chart-tooltip-border: rgba(255, 255, 255, 0.10);
-  --chart-tooltip-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
+.light {
+  --chart-grid: rgba(0, 0, 0, 0.06);
+  --chart-axis: rgba(0, 0, 0, 0.25);
+  --chart-tooltip-bg: #FFFFFF;
+  --chart-tooltip-border: rgba(0, 0, 0, 0.10);
+  --chart-tooltip-shadow: 0 4px 24px rgba(0, 0, 0, 0.12);
+  --chart-trend-up: #059669;
+  --chart-trend-down: #DC2626;
+  --chart-trend-neutral: #6B7280;
 }
 
 /* Chart skeleton shimmer */
@@ -1851,4 +1587,11 @@ textarea {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Global keyboard focus visibility (WCAG AA) */
+:focus-visible {
+  outline: 2px solid var(--accent-secondary);
+  outline-offset: 2px;
+  border-radius: 4px;
 }

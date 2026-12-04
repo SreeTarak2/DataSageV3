@@ -266,10 +266,56 @@ async def journey_next_question(
     except ValueError as e:
         raise _raise_400(e)
 
+    # Proto-L3 orchestration: the derived next question can be executed
+    # immediately (human still supervises by reviewing the stored cell).
+    auto_answer = None
+    if payload and payload.auto_run:
+        next_q = result["next_question"].get("question", "")
+        if next_q:
+            project = await project_service.get_project(workspace["workspace_id"], project_id)
+            dataset_id = getattr(project, "dataset_id", None) if project else None
+            if dataset_id:
+                try:
+                    from services.chat.pipeline import chat_pipeline
+                    from services.metrics.data_agent_levels import record_journey_event
+
+                    # Drain the streaming pipeline with skip_persist so the
+                    # auto-run doesn't create a chat conversation — the answer
+                    # lands in the journey cell below, where the human reviews it.
+                    full = ""
+                    async for chunk in chat_pipeline.process_streaming(
+                        query=next_q,
+                        dataset_id=dataset_id,
+                        user_id=current_user["id"],
+                        workspace_id=workspace["workspace_id"],
+                        skip_persist=True,
+                    ):
+                        if chunk.get("type") == "token":
+                            full += chunk.get("content", "")
+                        elif chunk.get("type") == "response_complete":
+                            full = chunk.get("full_response", full)
+                    auto_answer = full
+                    record_journey_event("next_question_autorun", project_id)
+                    await project_service.add_cell(
+                        workspace_id=workspace["workspace_id"],
+                        project_id=project_id,
+                        kind="answer",
+                        question=next_q,
+                        answer_md=auto_answer,
+                        status="answered",
+                        provenance={"source": "journey_autorun"},
+                    )
+                    record_journey_event("journey_cell_added", project_id)
+                except Exception as e:
+                    logger.warning(f"[Journey] auto_run of next question failed: {e}")
+            else:
+                logger.info("[Journey] auto_run skipped: project has no dataset bound")
+
     return NextQuestionResponse(
         next_question=NextQuestion(**result["next_question"]),
         decomposition=result["decomposition"],
         answered_count=result["answered_count"],
+        auto_answer=auto_answer,
     )
 
 

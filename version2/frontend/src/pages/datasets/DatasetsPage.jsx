@@ -13,7 +13,8 @@ import {
   ArrowRight,
   Shield,
   Filter,
-  RefreshCw
+  RefreshCw,
+  UploadCloud
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
@@ -23,6 +24,7 @@ import { useTheme } from "../../store/themeStore";
 import { datasetAPI } from "../../services/api";
 import DeleteConfirmModal from '../../components/common/DeleteConfirmModal';
 import CreateProjectModal from '../../components/features/projects/CreateProjectModal';
+import UploadModal from '../../components/features/datasets/UploadModal';
 import SearchInput from '../../components/ui/SearchInput';
 import { useWorkspacePermission } from '../../hooks/useWorkspacePermission';
 import { cn } from "../../lib/utils";
@@ -34,7 +36,7 @@ import { cn } from "../../lib/utils";
    ═══════════════════════════════════════════════ */
 
 const DatasetsPage = () => {
-  const { datasets, loading, fetchDatasets, deleteDataset, reprocessDataset, setProcessingDataset } = useDatasetStore();
+  const { datasets, loading, fetchDatasets, deleteDataset, reprocessDataset, setProcessingDataset, setSelectedDataset } = useDatasetStore();
   const navigate = useNavigate();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
@@ -42,6 +44,7 @@ const DatasetsPage = () => {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showCreateProjectModal, setShowCreateProjectModal] = useState(false);
+  const [showUploadModal, setShowUploadModal] = useState(false);
   const [deleteModal, setDeleteModal] = useState({ isOpen: false, dataset: null });
 
   useEffect(() => {
@@ -117,8 +120,8 @@ const DatasetsPage = () => {
       className={cn(
         "p-5 rounded-xl transition-all border",
         isDark 
-          ? "bg-[#131316] border-white/[0.04] hover:border-white/[0.08]" 
-          : "bg-white border-gray-200 hover:border-gray-300 shadow-sm"
+          ? "bg-surface border-border hover:border-white/[0.08]" 
+          : "bg-surface border-border hover:border-gray-300 shadow-sm"
       )}
     >
       <div className="flex items-center gap-4">
@@ -126,8 +129,8 @@ const DatasetsPage = () => {
           <Icon size={18} />
         </div>
         <div>
-          <p className={cn("text-[10px] font-bold uppercase tracking-wider mb-0.5", isDark ? "text-gray-500" : "text-gray-400")}>{label}</p>
-          <p className={cn("text-xl font-semibold tracking-tight", isDark ? "text-white" : "text-gray-900")}>{value}</p>
+          <p className={cn("text-[10px] font-bold uppercase tracking-wider mb-0.5", "text-muted")}>{label}</p>
+          <p className={cn("text-xl font-semibold tracking-tight", "text-header")}>{value}</p>
         </div>
       </div>
     </motion.div>
@@ -138,8 +141,8 @@ const DatasetsPage = () => {
     const isSuccess = isProcessed || s === 'completed' || s === 'active' || s === 'ready';
     const isWarning = s === 'warning' || s === 'processing' || s === 'in-progress';
     
-    let colorClass = isDark ? 'bg-gray-500/10 text-gray-400' : 'bg-gray-100 text-gray-600';
-    let dotClass = 'bg-gray-500';
+    let colorClass = isDark ? 'bg-primary0/10 text-secondary' : 'bg-gray-100 text-muted';
+    let dotClass = 'bg-primary0';
     
     if (isSuccess) {
       colorClass = isDark ? 'bg-emerald-500/10 text-emerald-400' : 'bg-emerald-50 text-emerald-700';
@@ -162,12 +165,12 @@ const DatasetsPage = () => {
 
   return (
     <div className={cn(
-      "h-full flex flex-col overflow-hidden relative selection:bg-orange-500/30 selection:text-white transition-colors duration-300",
-      isDark ? "bg-[#0D0D0F]" : "bg-gray-50"
+      "h-full flex flex-col overflow-hidden relative selection:bg-orange-500/30 selection:text-header transition-colors duration-300",
+      "bg-primary"
     )}>
       
       {/* Background ambient lighting */}
-      <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-orange-500/[0.02] blur-[150px] pointer-events-none" />
+      <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-accent-primary/[0.02] blur-[150px] pointer-events-none" />
       <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-orange-500/[0.01] blur-[150px] pointer-events-none" />
 
       {/* Scrollable Workspace */}
@@ -181,10 +184,10 @@ const DatasetsPage = () => {
                 <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
                 Data Catalog
               </div>
-              <h1 className={cn("text-4xl font-semibold tracking-tight leading-none", isDark ? "text-white" : "text-gray-900")}>
+              <h1 className={cn("text-4xl font-semibold tracking-tight leading-none", "text-header")}>
                 Assets Inventory
               </h1>
-              <p className={cn("text-sm max-w-xl leading-relaxed", isDark ? "text-gray-400" : "text-gray-650")}>
+              <p className={cn("text-sm max-w-xl leading-relaxed", "text-secondary")}>
                 Explore, manage, and analyze your connected datasets. Launch AI analytics and data understanding reports.
               </p>
             </div>
@@ -202,14 +205,24 @@ const DatasetsPage = () => {
                 }}
               />
               {canUploadDataset && (
-                <button 
-                  type="button"
-                  onClick={() => setShowCreateProjectModal(true)}
-                  className="bg-orange-600 hover:bg-orange-500 active:bg-orange-700 text-white px-5 py-2.5 rounded-lg text-xs font-semibold uppercase tracking-wider flex items-center gap-2 transition-all active:scale-95 shadow-lg shadow-orange-950/20 whitespace-nowrap h-[40px] cursor-pointer"
-                >
-                  <Plus size={16} />
-                  New project
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowUploadModal(true)}
+                    className="px-4 py-2.5 rounded-lg text-xs font-semibold uppercase tracking-wider border border-border bg-surface hover:bg-elevated text-header flex items-center gap-2 transition-all whitespace-nowrap h-[40px] cursor-pointer"
+                  >
+                    <UploadCloud size={15} />
+                    Upload File
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => setShowCreateProjectModal(true)}
+                    className="bg-orange-600 hover:bg-orange-500 active:bg-orange-700 text-header px-5 py-2.5 rounded-lg text-xs font-semibold uppercase tracking-wider flex items-center gap-2 transition-all active:scale-95 shadow-lg shadow-orange-950/20 whitespace-nowrap h-[40px] cursor-pointer"
+                  >
+                    <Plus size={16} />
+                    New project
+                  </button>
+                </>
               )}
             </div>
           </header>
@@ -222,26 +235,26 @@ const DatasetsPage = () => {
           {/* Table Section */}
           <section className="space-y-6">
             <div className="flex items-center justify-between px-2">
-              <h3 className={cn("text-xs font-bold uppercase tracking-wider", isDark ? "text-gray-400" : "text-gray-500")}>
+              <h3 className={cn("text-xs font-bold uppercase tracking-wider", "text-secondary")}>
                 Connected Datasets <span className="ml-2 text-orange-500/80 font-normal">/ {filteredDatasets.length} total</span>
               </h3>
             </div>
 
             <div className={cn(
               "overflow-x-auto rounded-xl border shadow-2xl transition-colors duration-300",
-              isDark ? "bg-[#131316] border-white/[0.04]" : "bg-white border-gray-200"
+              "bg-surface border-border"
             )}>
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className={cn(
                     "border-b transition-colors",
-                    isDark ? "bg-white/[0.01] border-white/[0.04]" : "bg-gray-50 border-gray-200"
+                    isDark ? "bg-surface/[0.01] border-border" : "bg-primary border-border"
                   )}>
-                    <th className={cn("py-4 px-4 text-xs font-semibold uppercase tracking-wider", isDark ? "text-gray-400" : "text-gray-500")}>Dataset Name</th>
-                    <th className={cn("py-4 px-4 text-xs font-semibold uppercase tracking-wider", isDark ? "text-gray-400" : "text-gray-500")}>Source Type</th>
-                    <th className={cn("py-4 px-4 text-xs font-semibold uppercase tracking-wider", isDark ? "text-gray-400" : "text-gray-500")}>Record Count</th>
-                    <th className={cn("py-4 px-4 text-xs font-semibold uppercase tracking-wider", isDark ? "text-gray-400" : "text-gray-500")}>Processing Status</th>
-                    <th className={cn("py-4 px-4 text-xs font-semibold uppercase tracking-wider", isDark ? "text-gray-400" : "text-gray-500")}>Uploaded Date</th>
+                    <th className={cn("py-4 px-4 text-xs font-semibold uppercase tracking-wider", "text-secondary")}>Dataset Name</th>
+                    <th className={cn("py-4 px-4 text-xs font-semibold uppercase tracking-wider", "text-secondary")}>Source Type</th>
+                    <th className={cn("py-4 px-4 text-xs font-semibold uppercase tracking-wider", "text-secondary")}>Record Count</th>
+                    <th className={cn("py-4 px-4 text-xs font-semibold uppercase tracking-wider", "text-secondary")}>Processing Status</th>
+                    <th className={cn("py-4 px-4 text-xs font-semibold uppercase tracking-wider", "text-secondary")}>Uploaded Date</th>
                     <th className="py-4 px-4"></th>
                   </tr>
                 </thead>
@@ -253,11 +266,18 @@ const DatasetsPage = () => {
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
+                        onClick={() => {
+                          const datasetId = dataset.id || dataset._id || dataset.dataset_id;
+                          setSelectedDataset(dataset);
+                          if (datasetId && dataset.is_processed) {
+                            navigate(`/app/datasets/${datasetId}/briefing`);
+                          }
+                        }}
                         className={cn(
-                          "group border-b last:border-b-0 transition-colors cursor-default",
+                          "group border-b last:border-b-0 transition-colors cursor-pointer",
                           isDark 
-                            ? "border-white/[0.03] hover:bg-white/[0.015]" 
-                            : "border-gray-200 hover:bg-gray-50/50"
+                            ? "border-border hover:bg-surface/[0.015]" 
+                            : "border-border hover:bg-primary/50"
                         )}
                       >
                         <td className="py-4 px-4">
@@ -265,26 +285,26 @@ const DatasetsPage = () => {
                             <div className={cn(
                               "w-9 h-9 rounded-lg flex items-center justify-center transition-all group-hover:text-orange-500 group-hover:border-orange-500/30 group-hover:bg-orange-500/5",
                               isDark 
-                                ? "bg-white/[0.03] border border-white/[0.04] text-gray-400" 
-                                : "bg-gray-50 border border-gray-200 text-gray-550"
+                                ? "bg-surface/[0.03] border border-border text-secondary" 
+                                : "bg-primary border border-border text-gray-550"
                             )}>
                               {dataset.type === 'Database' || dataset.source_type === 'database' ? <Database size={16} /> : <FileText size={16} />}
                             </div>
                             <div>
-                              <p className={cn("text-sm font-semibold group-hover:text-orange-500 transition-colors", isDark ? "text-white" : "text-gray-900")}>
+                              <p className={cn("text-sm font-semibold group-hover:text-orange-500 transition-colors", "text-header")}>
                                 {dataset.name || dataset.original_filename || 'Untitled Dataset'}
                               </p>
-                              <p className={cn("text-[10px] mt-0.5", isDark ? "text-gray-500" : "text-gray-400")}>
+                              <p className={cn("text-[10px] mt-0.5", "text-muted")}>
                                 {dataset.column_count || '—'} Columns Detected
                               </p>
                             </div>
                           </div>
                         </td>
-                        <td className={cn("py-4 px-4 text-xs font-medium capitalize", isDark ? "text-gray-400" : "text-gray-600")}>
+                        <td className={cn("py-4 px-4 text-xs font-medium capitalize", "text-secondary")}>
                           {dataset.type || dataset.source_type || 'File'}
                         </td>
-                        <td className={cn("py-4 px-4 text-xs font-semibold tabular-nums", isDark ? "text-white" : "text-gray-900")}>
-                          {dataset.row_count?.toLocaleString() || '—'} <span className={cn("text-[10px] ml-1 uppercase font-normal", isDark ? "text-gray-500" : "text-gray-450")}>Rows</span>
+                        <td className={cn("py-4 px-4 text-xs font-semibold tabular-nums", "text-header")}>
+                          {dataset.row_count?.toLocaleString() || '—'} <span className={cn("text-[10px] ml-1 uppercase font-normal", isDark ? "text-muted" : "text-gray-450")}>Rows</span>
                         </td>
                         <td className="py-4 px-4">
                           <StatusBadge 
@@ -292,22 +312,23 @@ const DatasetsPage = () => {
                             isProcessed={dataset.is_processed} 
                           />
                         </td>
-                        <td className={cn("py-4 px-4 text-xs tabular-nums", isDark ? "text-gray-400" : "text-gray-600")}>
+                        <td className={cn("py-4 px-4 text-xs tabular-nums", "text-secondary")}>
                           {dataset.created_at ? new Date(dataset.created_at).toLocaleDateString() : '—'}
                         </td>
                         <td className="py-4 px-4 text-right">
                           <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-all translate-x-2 group-hover:translate-x-0">
                             <button 
                               type="button"
-                              onClick={() => {
-                                const datasetId = dataset.id || dataset.dataset_id;
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedDataset(dataset);
                                 window.dispatchEvent(new CustomEvent('open-chat-with-query', {
                                   detail: { query: null }
                                 }));
                               }}
                               className={cn(
                                 "p-2 rounded-lg transition-all cursor-pointer hover:text-orange-400 hover:bg-orange-500/10",
-                                isDark ? "text-gray-400" : "text-gray-500"
+                                "text-secondary"
                               )}
                               title="Chat with this dataset"
                             >
@@ -316,7 +337,10 @@ const DatasetsPage = () => {
                             {isFailedDataset(dataset) && (
                               <button
                                 type="button"
-                                onClick={() => handleRetryDataset(dataset.id || dataset.dataset_id)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleRetryDataset(dataset.id || dataset.dataset_id);
+                                }}
                                 className="p-2 text-amber-500 hover:text-amber-400 hover:bg-amber-500/10 rounded-lg transition-all cursor-pointer"
                                 title="Retry processing"
                               >
@@ -326,7 +350,10 @@ const DatasetsPage = () => {
                             {dataset.source_type === 'google_sheets' && (
                               <button
                                 type="button"
-                                onClick={() => handleRefreshSheet(dataset.id || dataset.dataset_id)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleRefreshSheet(dataset.id || dataset.dataset_id);
+                                }}
                                 className="p-2 text-emerald-500 hover:text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition-all cursor-pointer"
                                 title="Refresh Google Sheet data"
                               >
@@ -336,10 +363,13 @@ const DatasetsPage = () => {
                             {canDeleteDataset && (
                               <button 
                                 type="button"
-                                onClick={() => setDeleteModal({ isOpen: true, dataset })}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeleteModal({ isOpen: true, dataset });
+                                }}
                                 className={cn(
                                   "p-2 rounded-lg transition-all cursor-pointer hover:text-rose-500 hover:bg-rose-500/10",
-                                  isDark ? "text-gray-400" : "text-gray-550"
+                                  isDark ? "text-secondary" : "text-gray-550"
                                 )}
                                 title="Delete"
                               >
@@ -359,17 +389,17 @@ const DatasetsPage = () => {
             {filteredDatasets.length === 0 && !loading && (
               <div className={cn(
                 "py-24 text-center space-y-4 border rounded-xl",
-                isDark ? "bg-[#131316] border-white/[0.04]" : "bg-white border-gray-200"
+                "bg-surface border-border"
               )}>
                 <div className={cn(
                   "w-16 h-16 rounded-full flex items-center justify-center mx-auto border",
-                  isDark ? "bg-white/[0.02] border-white/[0.04] text-gray-500" : "bg-gray-50 border-gray-200 text-gray-400"
+                  isDark ? "bg-surface/[0.02] border-border text-muted" : "bg-primary border-border text-secondary"
                 )}>
                   <Database size={24} />
                 </div>
                 <div className="space-y-1">
-                  <p className={cn("font-semibold text-sm", isDark ? "text-white" : "text-gray-900")}>No datasets found</p>
-                  <p className={cn("text-xs max-w-xs mx-auto", isDark ? "text-gray-500" : "text-gray-400")}>Upload a file or connect a database source to begin analysis.</p>
+                  <p className={cn("font-semibold text-sm", "text-header")}>No datasets found</p>
+                  <p className={cn("text-xs max-w-xs mx-auto", "text-muted")}>Upload a file or connect a database source to begin analysis.</p>
                 </div>
               </div>
             )}
@@ -378,13 +408,13 @@ const DatasetsPage = () => {
           {/* Studio Footer */}
           <footer className={cn(
             "pt-12 pb-6 flex flex-col md:flex-row justify-between items-center gap-4 border-t opacity-60",
-            isDark ? "border-white/[0.02]" : "border-gray-200"
+            isDark ? "border-white/[0.02]" : "border-border"
           )}>
-            <div className="flex items-center gap-6 text-[10px] font-semibold text-gray-500 uppercase tracking-wider">
+            <div className="flex items-center gap-6 text-[10px] font-semibold text-muted uppercase tracking-wider">
               <span className="flex items-center gap-1.5"><Shield size={12} className="text-orange-500/80" /> Encrypted Vault</span>
               <span>v3.2.0 Stable</span>
             </div>
-            <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">
+            <p className="text-[10px] font-semibold text-muted uppercase tracking-wider">
               Built with Signal
             </p>
           </footer>
@@ -405,6 +435,11 @@ const DatasetsPage = () => {
           onCreated={(project) => navigate(`/app/projects/${project.id}`)}
         />
       )}
+
+      <UploadModal
+        isOpen={showUploadModal}
+        onClose={() => setShowUploadModal(false)}
+      />
     </div>
   );
 };

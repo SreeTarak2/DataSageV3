@@ -15,29 +15,19 @@ Cost rates are sourced from core/config.py OPENROUTER_MODELS config.
 """
 
 import logging
+import hashlib
+import math
+import re
 from datetime import datetime, date
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional
+from core.config import settings
 from db.database import get_database
 
 logger = logging.getLogger(__name__)
 
-# Cost rates per model key (input/output per 1M tokens in cents)
-# Matches the costs defined in core/config.py OPENROUTER_MODELS
-MODEL_COST_RATES: Dict[str, Tuple[float, float]] = {
-    "gemini_flash_lite": (0.10, 0.40),
-    "mistral_small_32": (0.06, 0.18),
-    "deepseek_v32": (0.25, 0.40),
-    "deepseek_v4_flash": (0.14, 0.28),
-    "tngtech_deepseek_r1t2_chimera": (0.25, 0.85),
-    "minimax_m25": (0.30, 1.10),
-    "qwen_2.5_72b": (0.12, 0.39),
-    "gemini_flash_lite_intent": (0.0, 0.0),  # FREE
-    "openrouter_free": (0.0, 0.0),  # FREE
-}
-
 def estimate_cost_cents(
     model_key: str, input_tokens: int, output_tokens: int
-) -> float:
+) -> Optional[float]:
     """
     Estimate the cost of an LLM call in cents.
 
@@ -47,14 +37,21 @@ def estimate_cost_cents(
         output_tokens: Number of output (completion) tokens
 
     Returns:
-        float: Estimated cost in USD cents
+        Estimated USD cents, or ``None`` when no configured rate exists.
     """
-    input_rate, output_rate = MODEL_COST_RATES.get(
-        model_key, MODEL_COST_RATES["mistral_small_32"]
-    )
-    input_cost = (input_tokens / 1_000_000) * input_rate
-    output_cost = (output_tokens / 1_000_000) * output_rate
-    return round(input_cost + output_cost, 4)
+    model = settings.OPENROUTER_MODELS.get(model_key, {})
+    if model_key == "openrouter_free":
+        input_rate = output_rate = 0.0
+    else:
+        match = re.fullmatch(r"\s*\$?([0-9]+(?:\.[0-9]+)?)\s*/\s*\$?([0-9]+(?:\.[0-9]+)?)\s*", model.get("cost", ""))
+        if not match:
+            return None
+        # Config rates are USD per million tokens; storage and budgets use cents.
+        input_rate, output_rate = (float(value) for value in match.groups())
+    cost_usd = (input_tokens / 1_000_000) * input_rate + (
+        output_tokens / 1_000_000
+    ) * output_rate
+    return round(cost_usd * 100, 6)
 
 
 class CostTracker:
@@ -141,6 +138,8 @@ class CostTracker:
         output_tokens: int,
         role: str = "unknown",
         source: str = "platform",
+        usage_source: str = "tokenizer_estimate",
+        provider_cost_usd: Optional[float] = None,
     ) -> Dict:
         """
         Record an LLM API call's token usage and return updated budget info.
@@ -177,11 +176,25 @@ class CostTracker:
         today = self._today_str()
         total_tokens = input_tokens + output_tokens
 
-        # BYOK calls: track for analytics only — skip cost/budget deduction
+        model_path_key = "m_" + hashlib.sha256(model_key.encode("utf-8")).hexdigest()
+        estimated_cost = estimate_cost_cents(model_key, input_tokens, output_tokens)
+        has_reported_cost = (
+            isinstance(provider_cost_usd, (int, float))
+            and math.isfinite(provider_cost_usd)
+            and provider_cost_usd >= 0
+        )
         if source == "byok":
-            cost_cents = 0.0
+            cost_cents = 0.0  # BYOK is external spend, never platform spend.
+            cost_source = (
+                "external_reported" if has_reported_cost
+                else "external_not_included"
+            )
+        elif has_reported_cost:
+            cost_cents = round(provider_cost_usd * 100, 6)
+            cost_source = "provider_reported"
         else:
-            cost_cents = estimate_cost_cents(model_key, input_tokens, output_tokens)
+            cost_cents = estimated_cost or 0.0
+            cost_source = "rate_estimate" if estimated_cost is not None else "unknown"
 
         try:
             db = self.db
@@ -193,15 +206,51 @@ class CostTracker:
                 "output_tokens": output_tokens,
                 "total_tokens": total_tokens,
                 "call_count": 1,
-                f"models_used.{model_key}.calls": 1,
-                f"models_used.{model_key}.input_tokens": input_tokens,
-                f"models_used.{model_key}.output_tokens": output_tokens,
-                f"models_used.{model_key}.cost_cents": cost_cents,
+                f"models_used.{model_path_key}.calls": 1,
+                f"models_used.{model_path_key}.input_tokens": input_tokens,
+                f"models_used.{model_path_key}.output_tokens": output_tokens,
+                f"models_used.{model_path_key}.cost_cents": cost_cents,
             }
+            update_set_on_insert = {
+                f"models_used.{model_path_key}.model_key": model_key,
+                f"models_used.{model_path_key}.source": source,
+            }
+
+            usage_counter = (
+                "usage_reported_calls"
+                if usage_source == "provider_reported"
+                else "usage_estimated_calls"
+            )
+            update_inc[usage_counter] = 1
+            update_inc[f"models_used.{model_path_key}.{usage_counter}"] = 1
+            if cost_source == "provider_reported":
+                update_inc["cost_reported_calls"] = 1
+                update_inc[f"models_used.{model_path_key}.cost_reported_calls"] = 1
+            elif cost_source == "rate_estimate":
+                update_inc["cost_estimated_calls"] = 1
+                update_inc[f"models_used.{model_path_key}.cost_estimated_calls"] = 1
+            elif cost_source == "unknown":
+                update_inc["cost_unknown_calls"] = 1
+                update_inc[f"models_used.{model_path_key}.cost_unknown_calls"] = 1
 
             # Track BYOK-specific call count separately
             if source == "byok":
                 update_inc["byok_call_count"] = 1
+                update_inc[
+                    f"models_used.{model_path_key}.external_cost_untracked_calls"
+                ] = 0
+                if has_reported_cost:
+                    external_cost_cents = round(provider_cost_usd * 100, 6)
+                    update_inc["external_cost_reported_cents"] = external_cost_cents
+                    update_inc["external_cost_reported_calls"] = 1
+                    update_inc[
+                        f"models_used.{model_path_key}.external_cost_reported_cents"
+                    ] = external_cost_cents
+                else:
+                    update_inc["external_cost_untracked_calls"] = 1
+                    update_inc[
+                        f"models_used.{model_path_key}.external_cost_untracked_calls"
+                    ] = 1
                 update_inc["cost_cents"] = 0  # No cost deduction for BYOK
             else:
                 update_inc["cost_cents"] = cost_cents
@@ -209,7 +258,10 @@ class CostTracker:
             # ── Update user-level record ──
             await db.llm_usage.update_one(
                 {"date": today, "user_id": user_id},
-                {"$inc": update_inc},
+                {
+                    "$inc": update_inc,
+                    "$setOnInsert": update_set_on_insert,
+                },
                 upsert=True,
             )
 
@@ -243,8 +295,8 @@ class CostTracker:
                 global_record = await self._get_global_usage_record(today)
                 global_daily_cost = global_record.get("cost_cents", 0)
 
-                user_blocked = user_daily_cost > self._daily_budget_cents
-                global_blocked = global_daily_cost > self._global_daily_budget_cents
+                user_blocked = user_daily_cost >= self._daily_budget_cents
+                global_blocked = global_daily_cost >= self._global_daily_budget_cents
 
                 # If user is now blocked, mark it
                 if user_blocked:
@@ -257,9 +309,9 @@ class CostTracker:
                     f"[CostTracker] User {user_id[:8]}... | "
                     f"{model_key} | "
                     f"{input_tokens} in + {output_tokens} out = {total_tokens}T | "
-                    f"${cost_cents:.4f} this call | "
-                    f"${user_daily_cost:.2f} user today / ${self._daily_budget_cents:.2f} cap | "
-                    f"${global_daily_cost:.2f} global today / ${self._global_daily_budget_cents:.2f} cap"
+                    f"${cost_cents / 100:.6f} this call ({cost_source}) | "
+                    f"${user_daily_cost / 100:.4f} user today / ${self._daily_budget_cents / 100:.2f} cap | "
+                    f"${global_daily_cost / 100:.4f} global today / ${self._global_daily_budget_cents / 100:.2f} cap"
                 )
             else:
                 logger.info(
@@ -317,24 +369,24 @@ class CostTracker:
             user_daily_cost = user_record.get("cost_cents", 0)
             global_daily_cost = global_record.get("cost_cents", 0)
 
-            if user_daily_cost > self._daily_budget_cents:
+            if user_daily_cost >= self._daily_budget_cents:
                 return {
                     "allowed": False,
                     "user_daily_cost_cents": user_daily_cost,
                     "user_daily_budget_cents": self._daily_budget_cents,
                     "global_daily_cost_cents": global_daily_cost,
                     "global_daily_budget_cents": self._global_daily_budget_cents,
-                    "reason": f"User daily budget exceeded: ${user_daily_cost:.2f} spent of ${self._daily_budget_cents:.2f} cap",
+                    "reason": f"User daily budget exceeded: ${user_daily_cost / 100:.2f} spent of ${self._daily_budget_cents / 100:.2f} cap",
                 }
 
-            if global_daily_cost > self._global_daily_budget_cents:
+            if global_daily_cost >= self._global_daily_budget_cents:
                 return {
                     "allowed": False,
                     "user_daily_cost_cents": user_daily_cost,
                     "user_daily_budget_cents": self._daily_budget_cents,
                     "global_daily_cost_cents": global_daily_cost,
                     "global_daily_budget_cents": self._global_daily_budget_cents,
-                    "reason": f"Global daily budget exceeded: ${global_daily_cost:.2f} spent of ${self._global_daily_budget_cents:.2f} cap",
+                    "reason": f"Global daily budget exceeded: ${global_daily_cost / 100:.2f} spent of ${self._global_daily_budget_cents / 100:.2f} cap",
                 }
 
             return {

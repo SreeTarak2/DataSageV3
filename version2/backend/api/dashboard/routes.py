@@ -1,6 +1,11 @@
+import json
 import logging
+import re
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, Query, Request
+
+import numpy as np
+import polars as pl
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from services.auth_service import get_current_user
 from services.datasets.enhanced_dataset_service import enhanced_dataset_service
@@ -91,6 +96,127 @@ async def get_dashboard_overview(
         "kpi_source": kpi_source,
         "period": period,
         "available_periods": ["all"],
+    }
+
+
+@router.get("/{dataset_id}/analytics/correlation")
+@limiter.limit(RateLimits.DATASET_GET)
+async def get_dashboard_correlation(
+    request: Request,
+    dataset_id: str,
+    max_columns: int = Query(12, ge=2, le=20),
+    filters: str | None = Query(
+        None,
+        description="Cross-filter context as a JSON array of {field, value} entries",
+    ),
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Pearson correlation matrix for the dataset's numeric columns.
+
+    Powers the dashboard's Relationships panel. Columns are ranked by
+    variance so wide datasets surface their most informative measures,
+    then returned in their original order for stable labels.
+    """
+    empty = {
+        "columns": [],
+        "matrix": [],
+        "sample_size": 0,
+        "top_pairs": [],
+        "method": "pearson",
+    }
+
+    parsed_filters = None
+    if filters:
+        try:
+            parsed_filters = json.loads(filters)
+        except Exception:
+            raise HTTPException(status_code=400, detail="filters must be valid JSON")
+        if not isinstance(parsed_filters, list):
+            raise HTTPException(status_code=400, detail="filters must be a JSON array")
+
+    df = await enhanced_dataset_service.load_dataset_data(
+        dataset_id, current_user["id"], max_rows=20000
+    )
+    if df is None or df.is_empty():
+        return empty
+
+    # Correlations must describe the selected slice, not the whole dataset.
+    if parsed_filters:
+        from core.chart_filter import apply_df_filters
+
+        df = apply_df_filters(df, parsed_filters)
+        if df.is_empty():
+            return empty
+
+    numeric_dtypes = (
+        pl.Int8, pl.Int16, pl.Int32, pl.Int64,
+        pl.UInt8, pl.UInt16, pl.UInt32, pl.UInt64,
+        pl.Float32, pl.Float64,
+    )
+
+    candidates: list[str] = []
+    for col in df.columns:
+        if df.schema[col] not in numeric_dtypes:
+            continue
+        # Skip surrogate keys and constants — they add noise, not signal.
+        if re.search(r"(^|_)(id|uuid|guid)$", col, re.IGNORECASE):
+            continue
+        series = df[col]
+        if series.n_unique() <= 1 or series.null_count() >= series.len():
+            continue
+        candidates.append(col)
+
+    if len(candidates) < 2:
+        return empty
+
+    # Keep the most informative measures, then restore original order.
+    if len(candidates) > max_columns:
+        ranked = sorted(
+            candidates,
+            key=lambda c: float(df[c].cast(pl.Float64, strict=False).var() or 0.0),
+            reverse=True,
+        )[:max_columns]
+        candidates = [c for c in df.columns if c in ranked]
+
+    work = df.select(candidates).drop_nulls()
+    if work.height < 3:
+        return empty
+
+    values = np.column_stack(
+        [work[c].cast(pl.Float64, strict=False).to_numpy() for c in candidates]
+    )
+    with np.errstate(invalid="ignore", divide="ignore"):
+        corr = np.corrcoef(values, rowvar=False)
+    corr = np.nan_to_num(corr, nan=0.0, posinf=0.0, neginf=0.0)
+    matrix = [[round(float(corr[i][j]), 3) for j in range(len(candidates))]
+              for i in range(len(candidates))]
+
+    top_pairs = []
+    for i in range(len(candidates)):
+        for j in range(i + 1, len(candidates)):
+            r = float(corr[i][j])
+            if abs(r) < 0.2:
+                continue
+            top_pairs.append({
+                "column_a": candidates[i],
+                "column_b": candidates[j],
+                "correlation": round(r, 3),
+                "direction": "positive" if r >= 0 else "negative",
+                "strength": (
+                    "strong" if abs(r) >= 0.7
+                    else "moderate" if abs(r) >= 0.4
+                    else "weak"
+                ),
+            })
+    top_pairs.sort(key=lambda p: abs(p["correlation"]), reverse=True)
+
+    return {
+        "columns": candidates,
+        "matrix": matrix,
+        "sample_size": work.height,
+        "top_pairs": top_pairs[:6],
+        "method": "pearson",
     }
 
 

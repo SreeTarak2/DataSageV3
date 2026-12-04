@@ -41,6 +41,7 @@ from db.tenant_guard import (
     TenantIsolationError,
     assert_doc_workspace,
     resolve_workspace_id,
+    tenant_scope_query,
 )
 from services.profiling.engine import profiling_engine
 from services.intelligence.engine import intelligence_engine
@@ -469,7 +470,7 @@ async def process_dataset(
                 # Save parquet_path to MongoDB immediately (before
                 # pipeline completes) so DuckDB executor can use it.
                 datasets_collection.update_one(
-                    {"_id": dataset_id},
+                    tenant_scope_query("uploads", {"_id": dataset_id}, wid, user_id),
                     {"$set": {"parquet_path": parquet_path}},
                 )
                 logger.info("  Parquet path saved to MongoDB immediately")
@@ -560,7 +561,10 @@ async def process_dataset(
                 )
                 # Try to attach filename from the dataset doc
                 try:
-                    doc = datasets_collection.find_one({"_id": dataset_id}, {"name": 1})
+                    doc = datasets_collection.find_one(
+                        tenant_scope_query("uploads", {"_id": dataset_id}, wid, user_id),
+                        {"name": 1},
+                    )
                     if doc and doc.get("name"):
                         unified_profiling.dataset.file_name = doc["name"]
                 except Exception:
@@ -829,7 +833,10 @@ async def process_dataset(
             if cleaning_manifest:
                 update_fields["cleaning_manifest"] = cleaning_manifest
 
-            datasets_collection.update_one({"_id": dataset_id}, {"$set": update_fields})
+            datasets_collection.update_one(
+                tenant_scope_query("uploads", {"_id": dataset_id}, wid, user_id),
+                {"$set": update_fields},
+            )
 
             # ── Write unified_profile to separate collection ─────────────
             if profile_dict:
@@ -843,7 +850,9 @@ async def process_dataset(
                         "updated_at": datetime.now(timezone.utc).replace(tzinfo=None),
                     }
                     db.dataset_profiles.update_one(
-                        {"dataset_id": dataset_id},
+                        tenant_scope_query(
+                            "dataset_profiles", {"dataset_id": dataset_id}, wid, user_id
+                        ),
                         {"$set": profile_doc},
                         upsert=True,
                     )
@@ -863,7 +872,9 @@ async def process_dataset(
                         "updated_at": datetime.now(timezone.utc).replace(tzinfo=None),
                     }
                     db.dataset_intelligence.update_one(
-                        {"dataset_id": dataset_id},
+                        tenant_scope_query(
+                            "dataset_intelligence", {"dataset_id": dataset_id}, wid, user_id
+                        ),
                         {"$set": intel_doc},
                         upsert=True,
                     )
@@ -888,7 +899,7 @@ async def process_dataset(
 
         # ── Mark completed ──────────────────────────────────────────────
         datasets_collection.update_one(
-            {"_id": dataset_id},
+            tenant_scope_query("uploads", {"_id": dataset_id}, wid, user_id),
             {
                 "$set": {
                     "processing_status": "completed",
@@ -996,7 +1007,7 @@ async def process_dataset(
 
         if db is not None:
             datasets_collection.update_one(
-                {"_id": dataset_id},
+                tenant_scope_query("uploads", {"_id": dataset_id}, wid, user_id),
                 {
                     "$set": {
                         "is_processed": True,
@@ -1029,7 +1040,7 @@ async def process_dataset(
 
         if db is not None:
             datasets_collection.update_one(
-                {"_id": dataset_id},
+                tenant_scope_query("uploads", {"_id": dataset_id}, wid, user_id),
                 {
                     "$set": {
                         "is_processed": True,

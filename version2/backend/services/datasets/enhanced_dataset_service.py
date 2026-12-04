@@ -464,6 +464,7 @@ class EnhancedDatasetService:
         """
         try:
             dataset = await self.get_dataset(dataset_id, user_id)
+            wid = await self._effective_workspace(None, user_id)
 
             if dataset.get("file_path"):
                 await file_storage_service.delete_file(dataset["file_path"])
@@ -481,21 +482,35 @@ class EnhancedDatasetService:
             # Cascade delete: conversations
             await self.db.conversations.delete_many({"dataset_id": dataset_id, "user_id": user_id})
 
-            # Cascade delete: profile collection
-            await self.db.dataset_profiles.delete_one({"dataset_id": dataset_id})
+            # Cascade deletes are workspace-scoped so a crafted dataset_id can
+            # never delete another tenant's split documents.
+            await self.db.dataset_profiles.delete_one(
+                tenant_scope_query(
+                    "dataset_profiles", {"dataset_id": dataset_id}, wid, user_id
+                )
+            )
 
             # Cascade delete: intelligence collection
-            await self.db.dataset_intelligence.delete_one({"dataset_id": dataset_id})
+            await self.db.dataset_intelligence.delete_one(
+                tenant_scope_query(
+                    "dataset_intelligence", {"dataset_id": dataset_id}, wid, user_id
+                )
+            )
 
             # Cascade delete: analytics collection
-            await self.db.dataset_analytics.delete_many({"dataset_id": dataset_id})
+            await self.db.dataset_analytics.delete_many(
+                tenant_scope_query(
+                    "dataset_analytics", {"dataset_id": dataset_id}, wid, user_id
+                )
+            )
 
             from core.objectid_utils import safe_objectid
             object_id = safe_objectid(dataset_id)
             if object_id:
-                query = {"_id": object_id, "user_id": user_id}
+                base = {"_id": object_id, "user_id": user_id}
             else:
-                query = {"_id": dataset_id, "user_id": user_id}
+                base = {"_id": dataset_id, "user_id": user_id}
+            query = tenant_scope_query("uploads", base, wid, user_id)
 
             result = await self.db.uploads.delete_one(query)
 

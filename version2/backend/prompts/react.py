@@ -14,6 +14,12 @@ from __future__ import annotations
 
 from typing import Iterable
 
+from prompts.token_budget import trim_to_token_limit
+
+# Schema is embedded on every ReAct turn — cap it so wide schemas can't
+# crowd out the observation summary and the output budget.
+_SCHEMA_BUDGET_TOKENS = 600
+
 
 def get_first_turn_planner_prompt(question: str, schema: str, tools: list[str]) -> str:
     """
@@ -22,6 +28,7 @@ def get_first_turn_planner_prompt(question: str, schema: str, tools: list[str]) 
     Registered as ``react.first_turn_planner``.
     """
     tool_list = ", ".join(tools)
+    schema = trim_to_token_limit(schema, _SCHEMA_BUDGET_TOKENS, "react_schema")
     return (
         "You are a planning model for a ReAct data agent.\n\n"
         f"User question:\n{question}\n\n"
@@ -47,6 +54,7 @@ def get_reasoning_prompt(
     Registered as ``react.reasoning``.
     """
     tool_list = ", ".join(tools)
+    schema = trim_to_token_limit(schema, _SCHEMA_BUDGET_TOKENS, "react_schema")
     return (
         "You are a reasoning model for a ReAct data agent.\n\n"
         f"User question:\n{question}\n\n"
@@ -54,7 +62,7 @@ def get_reasoning_prompt(
         f"Observations so far:\n{observation_summary}\n\n"
         "Task: decide the next single tool to call, or DONE if enough evidence exists.\n"
         f"Available tools: {tool_list}, DONE.\n"
-        "Return ONLY one token.\n"
+        "Return ONLY the tool name or DONE — no explanation, no JSON, no punctuation.\n"
     )
 
 

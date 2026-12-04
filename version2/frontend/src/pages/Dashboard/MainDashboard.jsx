@@ -10,7 +10,8 @@ import { toast } from "react-hot-toast";
 import useProjectStore from "../../store/projectStore";
 import CreateProjectModal from "../../components/features/projects/CreateProjectModal";
 import useDatasetStore from "../../store/datasetStore";
-import { notificationAPI, projectAPI } from "../../services/api";
+import useNotificationStore from "../../store/notificationStore";
+import { projectAPI } from "../../services/api";
 import { cn } from "../../lib/utils";
 import { useTheme } from "../../store/themeStore";
 
@@ -29,7 +30,7 @@ function StatusDot({ tone }) {
     ok: "bg-emerald-500",
     warn: "bg-amber-500",
     err: "bg-rose-500",
-    idle: "bg-gray-500",
+    idle: "bg-primary0",
   };
   return <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", tones[tone] || tones.idle)} />;
 }
@@ -75,25 +76,26 @@ function MainDashboard() {
   const isDark = resolvedTheme === "dark";
   const { projects, fetchProjects } = useProjectStore();
   const { datasets, fetchDatasets } = useDatasetStore();
-  const [notifications, setNotifications] = useState([]);
+  const { notifications, fetchAll: fetchNotifications } = useNotificationStore();
   const [showCreateProjectModal, setShowCreateProjectModal] = useState(false);
   const [projectHealth, setProjectHealth] = useState({}); // projectId -> {failedSyncs, pendingQuestions, syncOk}
   const [loading, setLoading] = useState(true);
 
   // ── Load everything on mount ──
   useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      const [projRes, dsRes, notifRes] = await Promise.allSettled([
-        fetchProjects(true),
-        fetchDatasets(true),
-        notificationAPI.getNotifications(20),
-      ]);
-      if (notifRes.status === "fulfilled") setNotifications(notifRes.value?.data?.notifications || []);
+    let isCurrent = true;
+    Promise.allSettled([
+      fetchProjects(true),
+      fetchDatasets(true),
+      fetchNotifications(),
+    ]).then(() => {
+      if (!isCurrent) return;
       setLoading(false);
+    });
+    return () => {
+      isCurrent = false;
     };
-    load();
-  }, []);
+  }, [fetchDatasets, fetchNotifications, fetchProjects]);
 
   // Fetch health per project: source sync failures + answered/pending questions
   const loadHealth = useCallback(async (projectId) => {
@@ -187,7 +189,7 @@ function MainDashboard() {
   return (
     <div className={cn(
       "h-full flex flex-col overflow-hidden relative transition-colors duration-300",
-      isDark ? "bg-[#0D0D0F]" : "bg-gray-50"
+      "bg-primary"
     )}>
       <main className="flex-1 overflow-y-auto px-4 py-8 md:px-8 relative z-10">
         <div className="mx-auto max-w-[1200px] space-y-10">
@@ -198,10 +200,10 @@ function MainDashboard() {
                 <span className="w-1.5 h-1.5 rounded-full bg-accent-primary" />
                 Signal Home
               </div>
-              <h1 className={cn("text-4xl font-semibold tracking-tight leading-none", isDark ? "text-white" : "text-gray-900")}>
+              <h1 className={cn("text-4xl font-semibold tracking-tight leading-none", "text-header")}>
                 Your work
               </h1>
-              <p className={cn("text-sm max-w-xl leading-relaxed", isDark ? "text-gray-400" : "text-gray-650")}>
+              <p className={cn("text-sm max-w-xl leading-relaxed", "text-secondary")}>
                 What's happening across your projects, sources, and datasets — and what needs your attention.
               </p>
             </div>
@@ -216,7 +218,7 @@ function MainDashboard() {
               <button
                 type="button"
                 onClick={() => navigate("/app/connectors")}
-                className="bg-accent-primary hover:bg-accent-primary/90 text-white px-4 py-2.5 rounded-lg text-xs font-semibold uppercase tracking-wider flex items-center gap-2 transition-all active:scale-95 shadow-lg shadow-accent-primary/20"
+                className="bg-accent-primary hover:bg-accent-primary/90 text-header px-4 py-2.5 rounded-lg text-xs font-semibold uppercase tracking-wider flex items-center gap-2 transition-all active:scale-95 shadow-lg shadow-accent-primary/20"
               >
                 <Database size={14} /> Connect Source
               </button>
@@ -233,7 +235,7 @@ function MainDashboard() {
                 transition={{ delay: i * 0.05 }}
                 className={cn(
                   "p-5 rounded-xl border transition-all",
-                  isDark ? "bg-[#131316] border-white/[0.05]" : "bg-white border-gray-200 shadow-sm"
+                  isDark ? "bg-surface border-border" : "bg-surface border-border shadow-sm"
                 )}
               >
                 <div className="flex items-center gap-4">
@@ -241,10 +243,10 @@ function MainDashboard() {
                     <s.icon size={18} />
                   </div>
                   <div>
-                    <p className={cn("text-[10px] font-bold uppercase tracking-wider mb-0.5", isDark ? "text-gray-500" : "text-gray-400")}>
+                    <p className={cn("text-[10px] font-bold uppercase tracking-wider mb-0.5", "text-muted")}>
                       {s.label}
                     </p>
-                    <p className={cn("text-2xl font-semibold tracking-tight tabular-nums", isDark ? "text-white" : "text-gray-900")}>
+                    <p className={cn("text-2xl font-semibold tracking-tight tabular-nums", "text-header")}>
                       {loading ? <Loader2 size={16} className="animate-spin" /> : s.value}
                     </p>
                   </div>
@@ -257,7 +259,7 @@ function MainDashboard() {
             {/* Left 2/3: recent projects */}
             <section className="lg:col-span-2 space-y-5">
               <div className="flex items-center justify-between">
-                <h3 className={cn("text-xs font-bold uppercase tracking-wider flex items-center gap-2", isDark ? "text-gray-400" : "text-gray-500")}>
+                <h3 className={cn("text-xs font-bold uppercase tracking-wider flex items-center gap-2", "text-secondary")}>
                   <FolderKanban size={14} className="text-accent-primary" /> Recent Projects
                 </h3>
                 <button
@@ -276,19 +278,19 @@ function MainDashboard() {
               ) : recentProjects.length === 0 ? (
                 <div className={cn(
                   "py-16 text-center space-y-3 border rounded-xl",
-                  isDark ? "bg-[#131316] border-white/[0.04]" : "bg-white border-gray-200"
+                  "bg-surface border-border"
                 )}>
                   <FolderKanban size={26} className="mx-auto text-muted" />
-                  <p className={cn("text-sm font-semibold", isDark ? "text-white" : "text-gray-900")}>
+                  <p className={cn("text-sm font-semibold", "text-header")}>
                     No projects yet
                   </p>
-                  <p className={cn("text-xs max-w-xs mx-auto", isDark ? "text-gray-500" : "text-gray-400")}>
+                  <p className={cn("text-xs max-w-xs mx-auto", "text-muted")}>
                     Create a project to start a problem-driven analysis.
                   </p>
                   <button
                     type="button"
                     onClick={() => navigate("/app/projects")}
-                    className="mt-1 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-accent-primary/90 hover:bg-accent-primary text-white transition-colors"
+                    className="mt-1 inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] text-header transition-colors"
                   >
                     <Plus size={14} /> Create your first project
                   </button>
@@ -308,15 +310,15 @@ function MainDashboard() {
                           className={cn(
                             "group rounded-xl border p-4 cursor-pointer transition-all hover:-translate-y-0.5",
                             isDark
-                              ? "bg-[#131316] border-white/[0.05] hover:border-accent-primary/30"
-                              : "bg-white border-gray-200 hover:border-accent-primary/40 shadow-sm"
+                              ? "bg-surface border-border hover:border-accent-primary/30"
+                              : "bg-surface border-border hover:border-accent-primary/40 shadow-sm"
                           )}
                           onClick={() => navigate(`/app/projects/${p.id}`)}
                         >
                           <div className="flex items-start justify-between mb-2">
                             <div className={cn(
                               "w-9 h-9 rounded-lg flex items-center justify-center",
-                              isDark ? "bg-accent-primary/10 text-accent-primary" : "bg-accent-primary/10 text-accent-primary"
+                              "bg-accent-primary/10 text-accent-primary"
                             )}>
                               <FolderKanban size={16} />
                             </div>
@@ -326,10 +328,10 @@ function MainDashboard() {
                               </span>
                             )}
                           </div>
-                          <p className={cn("text-[14px] font-semibold truncate", isDark ? "text-white" : "text-gray-900")}>
+                          <p className={cn("text-[14px] font-semibold truncate", "text-header")}>
                             {p.name}
                           </p>
-                          <p className={cn("text-[12px] leading-relaxed line-clamp-2 mt-1 min-h-[32px]", isDark ? "text-gray-500" : "text-gray-500")}>
+                          <p className={cn("text-[12px] leading-relaxed line-clamp-2 mt-1 min-h-[32px]", "text-muted")}>
                             {p.problem_statement || "No problem statement yet."}
                           </p>
                           <div className="mt-3 flex items-center justify-between">
@@ -337,7 +339,7 @@ function MainDashboard() {
                               <span className="flex items-center gap-1"><Database size={11} /> {p.source_count} src</span>
                               <span className="flex items-center gap-1"><Activity size={11} /> {p.cell_count} cells</span>
                             </div>
-                            <ArrowRight size={14} className={cn("transition-transform group-hover:translate-x-0.5", isDark ? "text-gray-600" : "text-gray-400")} />
+                            <ArrowRight size={14} className={cn("transition-transform group-hover:translate-x-0.5", "text-muted")} />
                           </div>
                         </motion.div>
                       );
@@ -351,14 +353,14 @@ function MainDashboard() {
             <section className="space-y-8">
               {/* Needs attention */}
               <div className="space-y-3">
-                <h3 className={cn("text-xs font-bold uppercase tracking-wider flex items-center gap-2", isDark ? "text-gray-400" : "text-gray-500")}>
+                <h3 className={cn("text-xs font-bold uppercase tracking-wider flex items-center gap-2", "text-secondary")}>
                   <AlertTriangle size={14} className={attentionItems.length ? "text-amber-400" : "text-emerald-500"} />
                   Needs attention
                 </h3>
                 {attentionItems.length === 0 ? (
                   <div className={cn(
                     "flex items-center gap-3 px-4 py-3.5 rounded-xl border",
-                    isDark ? "bg-[#131316] border-emerald-500/15" : "bg-white border-emerald-200"
+                    isDark ? "bg-surface border-emerald-500/15" : "bg-surface border-emerald-200"
                   )}>
                     <CheckCircle2 size={16} className="text-emerald-500 shrink-0" />
                     <p className="text-[12.5px] text-secondary">
@@ -376,11 +378,11 @@ function MainDashboard() {
 
               {/* Recent activity */}
               <div className="space-y-3">
-                <h3 className={cn("text-xs font-bold uppercase tracking-wider flex items-center gap-2", isDark ? "text-gray-400" : "text-gray-500")}>
+                <h3 className={cn("text-xs font-bold uppercase tracking-wider flex items-center gap-2", "text-secondary")}>
                   <Bell size={14} className="text-amber-400" /> Recent activity
                 </h3>
                 {notifications.length === 0 ? (
-                  <p className={cn("text-[12.5px] px-1", isDark ? "text-gray-500" : "text-gray-400")}>
+                  <p className={cn("text-[12.5px] px-1", "text-muted")}>
                     No recent activity yet.
                   </p>
                 ) : (
@@ -390,14 +392,14 @@ function MainDashboard() {
                         key={n.id}
                         className={cn(
                           "flex items-start gap-2.5 px-3 py-2.5 rounded-lg border transition-colors cursor-pointer",
-                          isDark ? "bg-[#131316] border-white/[0.04] hover:border-white/[0.1]" : "bg-white border-gray-200 hover:border-gray-300",
+                          isDark ? "bg-surface border-border hover:border-[var(--border-hover)]" : "bg-surface border-border hover:border-gray-300",
                           !n.read && (isDark ? "border-accent-primary/30" : "border-accent-primary/40")
                         )}
                         onClick={() => n.dataset_id && navigate("/app/workspace")}
                       >
                         <StatusDot tone={n.read ? "idle" : "warn"} />
                         <div className="min-w-0 flex-1">
-                          <p className={cn("text-[12.5px] font-medium truncate", isDark ? "text-white" : "text-gray-900")}>{n.title}</p>
+                          <p className={cn("text-[12.5px] font-medium truncate", "text-header")}>{n.title}</p>
                           {n.body && (
                             <p className="text-[11.5px] text-muted leading-relaxed line-clamp-1">{n.body}</p>
                           )}

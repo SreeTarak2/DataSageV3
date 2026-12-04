@@ -49,14 +49,15 @@ class DrillDownBody(BaseModel):
     max_rows: int = 500
 
 
-async def _load_full_df(dataset_id: str, user_id: str) -> pl.DataFrame:
+async def _load_full_df(
+    dataset_id: str, user_id: str, workspace_id: str | None = None
+) -> pl.DataFrame:
     """Load the dataset frame — parquet preferred (full fidelity)."""
-    from db.database import get_database
     from services.datasets.enhanced_dataset_service import enhanced_dataset_service
 
-    db = get_database()
-    doc = await db.uploads.find_one(
-        {"_id": dataset_id, "user_id": user_id}, {"parquet_path": 1}
+    # Workspace-scoped read (tenant guard) instead of a raw _id lookup.
+    doc = await enhanced_dataset_service.get_dataset_doc(
+        dataset_id, user_id, workspace_id, projection={"parquet_path": 1}
     )
     parquet_path = doc.get("parquet_path") if doc else None
     if parquet_path:
@@ -225,7 +226,7 @@ async def regenerate_assumptions(
     )
 
     wid = _workspace_id(current_user)
-    df = await _load_full_df(dataset_id, current_user["id"])
+    df = await _load_full_df(dataset_id, current_user["id"], wid)
 
     profiling = profiling_engine.run(df, file_type="parquet")
     intelligence_engine.run(profiling, df=df)  # side-effect free re-verify
@@ -360,7 +361,7 @@ async def drill_down(
     if len(columns) < 2:
         raise HTTPException(status_code=400, detail="Hierarchy needs at least 2 columns")
 
-    df = await _load_full_df(dataset_id, current_user["id"])
+    df = await _load_full_df(dataset_id, current_user["id"], wid)
     if body.filters:
         df = apply_df_filters(df, body.filters)
     if df.is_empty():

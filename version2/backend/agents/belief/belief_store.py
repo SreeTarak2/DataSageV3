@@ -1154,24 +1154,95 @@ class PassiveBeliefIngestion:
     # ── Core: ingest candidates from AI response ────────────
 
     @staticmethod
+    # ── Evidence validation (anti-cascade) ──────────────────────
+
+    @staticmethod
+    def _statement_supported_by_evidence(stmt: str, evidence_text: str) -> bool:
+        """Heuristic check that a factual statement is grounded in the actual
+        query results, not hallucinated.
+
+        Rules:
+        - Column/identifier tokens (snake_case words, quoted/backticked names)
+          in the statement must appear in the evidence (SQL + result rows).
+        - If the statement contains numbers, at least one must appear in the
+          evidence (normalized); a statement full of numbers with none present
+          in the results is unsupported.
+        - Statements with no checkable tokens (pure qualitative) pass.
+        """
+        if not evidence_text:
+            return True  # no evidence available — don't block ingestion
+        import re
+
+        evidence_norm = evidence_text.lower().replace(",", "").replace("%", "").replace("$", "")
+        stmt_norm = stmt.lower()
+
+        identifiers = set(re.findall(r"\b[a-z][a-z0-9_]{2,}\b", stmt_norm))
+        # drop common English words that happen to be snake-ish or generic
+        stop = {
+            "the", "and", "for", "are", "was", "were", "with", "that", "this",
+            "from", "have", "has", "not", "but", "you", "your", "our", "their",
+            "what", "when", "how", "why", "which", "who", "does", "did", "can",
+            "could", "should", "would", "will", "than", "then", "them", "they",
+            "been", "being", "into", "over", "under", "again", "more", "most",
+            "some", "such", "only", "own", "same", "too", "very", "just", "now",
+            "chart", "title", "countries", "country", "values", "value",
+        }
+        identifiers = {t for t in identifiers if t not in stop and "_" in t or t in ("median", "mean", "average", "total", "count", "sum")}
+        quoted = re.findall(r'"([^"]+)"|`([^`]+)`', stmt)
+        identifiers.update(q for pair in quoted for q in pair if q)
+
+        for ident in identifiers:
+            if ident.lower() not in evidence_norm:
+                return False
+
+        numbers = re.findall(r"\d+\.?\d*", stmt)
+        if numbers:
+            if not any(n in evidence_norm for n in numbers):
+                return False
+        return True
+
     async def auto_ingest_from_response(
         belief_store: "BeliefStore",
         user_id: str,
         ai_response: str,
         dataset_id: str = None,
         max_beliefs: int = 3,
+        evidence_text: str = None,
     ) -> List[str]:
         """
         Extract factual sentences → store as **candidate** beliefs (0.25).
         Handles deduplication AND contradiction detection:
         - Near-duplicate (>0.88 cosine, numbers match) → skip
         - Contradiction  (>0.85 cosine, numbers differ) → replace old belief
+
+        Anti-cascade: when ``evidence_text`` (the SQL + result rows behind the
+        response) is provided, statements that reference columns/numbers not
+        present in the evidence are skipped as unverified instead of being
+        persisted and injected into future answers.
         """
         statements = PassiveBeliefIngestion._extract_factual_statements(
             ai_response, max_statements=max_beliefs + 2
         )
         if not statements:
             return []
+
+        if evidence_text:
+            verified = []
+            for s in statements:
+                if PassiveBeliefIngestion._statement_supported_by_evidence(s, evidence_text):
+                    verified.append(s)
+                else:
+                    logger.warning(
+                        f"Unverified belief skipped (not grounded in query results): '{s[:80]}'"
+                    )
+                    try:
+                        from services.metrics.data_agent_levels import record_unverified_belief
+                        record_unverified_belief()
+                    except Exception:
+                        pass
+            statements = verified
+            if not statements:
+                return []
 
         belief_ids: List[str] = []
         for stmt in statements:

@@ -4,6 +4,8 @@ import logging
 import json
 import inspect
 import concurrent.futures
+import copy
+import re
 from typing import Dict, List, Any, Optional
 from datetime import datetime, timezone
 from bson import ObjectId
@@ -15,6 +17,7 @@ from .kpi_profiler import get_business_category
 from .kpi_families import assign_families, detect_family_from_name, format_family_block_for_prompt
 
 logger = logging.getLogger(__name__)
+DASHBOARD_QUALITY_VERSION = 2
 
 
 class AIDesignerService:
@@ -194,6 +197,7 @@ class AIDesignerService:
 
             if not dataset_doc or not dataset_doc.get("metadata"):
                 raise RuntimeError("Dataset metadata missing — cannot design dashboard.")
+            metadata = dataset_doc["metadata"]
 
             # CHECK FOR EXISTING DASHBOARD (unless force_regenerate)
             if not force_regenerate:
@@ -203,16 +207,35 @@ class AIDesignerService:
                 )
                 if existing_dashboard:
                     logger.info(f"Found existing dashboard for dataset {dataset_id}, returning cached version")
+                    original_blueprint = existing_dashboard.get("blueprint") or {}
+                    upgraded_blueprint = self._validate_and_enhance_design(
+                        copy.deepcopy(original_blueprint), metadata
+                    )
+                    if (
+                        upgraded_blueprint != original_blueprint
+                        or existing_dashboard.get("quality_version") != DASHBOARD_QUALITY_VERSION
+                    ):
+                        await self._db_op(
+                            self.db.dashboards.update_one,
+                            {"_id": existing_dashboard["_id"]},
+                            {
+                                "$set": {
+                                    "blueprint": upgraded_blueprint,
+                                    "quality_version": DASHBOARD_QUALITY_VERSION,
+                                    "updated_at": datetime.now(timezone.utc).replace(tzinfo=None),
+                                }
+                            },
+                        )
                     return {
-                        "dashboard_blueprint": existing_dashboard.get("blueprint"),
+                        "dashboard_blueprint": upgraded_blueprint,
+                        "design_pattern": existing_dashboard.get("design_pattern"),
+                        "pattern_name": existing_dashboard.get("pattern_name"),
                         "reasoning": "Loaded from cache (previously generated)",
                         "cached": True,
                         "created_at": existing_dashboard.get("created_at"),
                     }
                 else:
                     logger.info(f"No existing dashboard found for dataset {dataset_id}, generating new one")
-
-            metadata = dataset_doc["metadata"]
 
             # ── FILTER to selected columns (if provided) ──
             if selected_columns:
@@ -254,16 +277,22 @@ class AIDesignerService:
                         logger.info(f"🔄 Retry attempt {retry_attempt}: {retry_reason[:100]}...")
 
                     ai_output = await llm_router.call(
-                        current_prompt, model_role="layout_designer", expect_json=True
+                        current_prompt,
+                        model_role="layout_designer",
+                        expect_json=True,
+                        user_id=user_id,
                     )
                     full_response = json.dumps(ai_output, indent=2)[:800]
                     logger.info(f"AI Designer LLM Response (first 800 chars): {full_response}")
                 except Exception as e:
                     logger.exception(f"LLM call failed on attempt {retry_attempt}: {e}")
-                    if retry_attempt == 1:
-                        raise RuntimeError(f"AI generation failed after retry: {e}")
-                    retry_attempt += 1
                     retry_reason = f"LLM call failed with error: {e}"
+                    if retry_attempt == 1:
+                        # Provider outage / bad key — fall through to the
+                        # deterministic blueprint below instead of leaving the
+                        # dashboard with no charts at all.
+                        break
+                    retry_attempt += 1
                     continue
 
                 # ── Validate and repair (deterministic — fixes column names, cardinality, etc.) ──
@@ -280,6 +309,13 @@ class AIDesignerService:
                 # Success — exit the loop
                 break
 
+            if blueprint is None:
+                blueprint = self._build_fallback_blueprint(metadata)
+                logger.warning(
+                    "Dashboard LLM unavailable; using deterministic fallback blueprint "
+                    f"({len(blueprint.get('components', []))} components). Reason: {retry_reason}"
+                )
+
             if retry_reason:
                 logger.warning(f"⚠️ Dashboard used fallback components after retry: {retry_reason}")
 
@@ -287,8 +323,13 @@ class AIDesignerService:
             design_doc = {
                 "dataset_id": dataset_id,
                 "user_id": user_id,
-                "design_pattern": "ai_generated",
+                "design_pattern": (
+                    "deterministic_fallback"
+                    if blueprint.get("_fallback")
+                    else "ai_generated"
+                ),
                 "blueprint": blueprint,
+                "quality_version": DASHBOARD_QUALITY_VERSION,
                 "created_at": datetime.now(timezone.utc).replace(tzinfo=None),
                 "is_default": True,
             }
@@ -319,7 +360,12 @@ class AIDesignerService:
 
             return {
                 "dashboard_blueprint": blueprint,
-                "reasoning": "Single LLM generated blueprint (DeepSeek V4 Flash)",
+                "reasoning": (
+                    "Deterministic blueprint generated from profiled columns "
+                    "because the design model was unavailable"
+                    if blueprint.get("_fallback")
+                    else "Single LLM generated blueprint (DeepSeek V4 Flash)"
+                ),
                 "cached": False,
                 "created_at": design_doc["created_at"],
             }
@@ -370,7 +416,10 @@ class AIDesignerService:
 
         try:
             ai_output = await llm_router.call(
-                prompt, model_role="layout_designer", expect_json=True
+                prompt,
+                model_role="layout_designer",
+                expect_json=True,
+                user_id=user_id,
             )
         except Exception as e:
             logger.error(f"[Layout redesign] LLM call failed: {e}")
@@ -556,6 +605,94 @@ class AIDesignerService:
 
         blueprint["components"] = valid_components
 
+        # ── Repair low-information charts ──────────────────────────────────
+        # A bar/pie of row counts by a balanced dimension (e.g. "count by
+        # country" in a survey) is visually flat and tells the reader nothing.
+        # Upgrade it to a real measure comparison using a numeric column,
+        # preferring the dashboard's own hero KPI column.
+        numeric_measures = self._numeric_measure_columns(metadata)
+        unique_by_col = {
+            c.get("name"): int(c.get("unique_count") or 0)
+            for c in metadata.get("column_metadata", []) or []
+            if c.get("name")
+        }
+        kpi_columns = [
+            (c.get("config") or {}).get("column")
+            for c in valid_components
+            if c.get("type") == "kpi"
+        ]
+        # A score/rate measure usually carries the dashboard's story better
+        # than a raw count or a demographic average.
+        score_measure = next(
+            (
+                col for col in numeric_measures
+                if re.search(r"(score|rating|risk|stress|anxiety|depression|rate)", col, re.I)
+            ),
+            None,
+        )
+        preferred_measure = (
+            score_measure
+            or next((col for col in kpi_columns if col in numeric_measures), None)
+            or next(iter(numeric_measures), None)
+        )
+
+        # Prefer a focused segment (3-6 values) over a wide, balanced
+        # dimension like country where every bar is the same height.
+        categorical_columns = [
+            (c.get("name"), unique_by_col.get(c.get("name"), 0))
+            for c in metadata.get("column_metadata", []) or []
+            if c.get("name")
+            and c.get("name") not in numeric_measures
+            and 2 <= unique_by_col.get(c.get("name"), 0) <= 8
+        ]
+        categorical_columns.sort(key=lambda item: (abs(item[1] - 4), item[0]))
+        preferred_dimension = categorical_columns[0][0] if categorical_columns else None
+
+        for comp in valid_components:
+            if comp.get("type") != "chart":
+                continue
+            cfg = comp.setdefault("config", {})
+            columns = cfg.get("columns") or []
+            chart_type = str(cfg.get("chart_type") or "").lower()
+            is_count_only = (
+                str(cfg.get("aggregation") or "").lower() == "count"
+                and len(columns) == 1
+            )
+            if is_count_only and preferred_measure and columns[0] != preferred_measure:
+                dimension = columns[0]
+                if unique_by_col.get(dimension, 0) > 8 and preferred_dimension:
+                    dimension = preferred_dimension
+                cfg["columns"] = [dimension, preferred_measure]
+                cfg["x"] = dimension
+                cfg["y"] = preferred_measure
+                cfg["aggregation"] = "mean"
+                comp.pop("chart_data", None)
+                comp.pop("chartData", None)
+                comp["_fallbackReason"] = (
+                    (comp.get("_fallbackReason") or "")
+                    + " | Replaced a flat record-count chart with a measure comparison."
+                ).strip(" |")
+                columns = cfg["columns"]
+                chart_type_label = "Average"
+            else:
+                chart_type_label = None
+
+            # Generic LLM titles ("Data Overview") become self-explanatory.
+            generic_title = bool(
+                re.match(r"^(data overview|overview|chart \d+|untitled( chart)?)$", str(comp.get("title") or ""), re.I)
+            )
+            if generic_title and columns:
+                label = lambda v: str(v).replace("_", " ")  # noqa: E731
+                if len(columns) >= 2:
+                    prefix = chart_type_label or (
+                        "Distribution" if chart_type == "histogram" else ""
+                    )
+                    comp["title"] = " ".join(
+                        part for part in (prefix, label(columns[1]), "by", label(columns[0])) if part
+                    )
+                else:
+                    comp["title"] = f"Distribution of {label(columns[0])}"
+
         types = [c.get("type") for c in valid_components]
 
         # Ensure at least one KPI (with family-aware fallback)
@@ -574,19 +711,72 @@ class AIDesignerService:
                 },
             )
 
-        # Ensure at least one chart
+        # Ensure at least one chart when the profiled columns can support one.
         if "chart" not in types:
-            first_col = (metadata.get("column_metadata") or [{}])[0].get("name", "value")
-            blueprint["components"].insert(
-                1,
-                {
-                    "type": "chart",
-                    "title": "Data Overview",
-                    "span": 2,
-                    "config": {"chart_type": "bar", "columns": [first_col], "aggregation": "count"},
-                    "_fallbackReason": "Added fallback Chart because none were found.",
-                },
-            )
+            fallback_chart = self._build_complementary_chart([], metadata)
+            if fallback_chart:
+                blueprint["components"].insert(1, fallback_chart)
+            else:
+                cardinality = metadata.get("data_profile", {}).get("cardinality", {})
+                for column in metadata.get("column_metadata", []):
+                    name = column.get("name")
+                    dtype = str(column.get("type", "")).lower()
+                    unique_count = cardinality.get(name, {}).get(
+                        "unique_count", column.get("unique_count", 0)
+                    )
+                    try:
+                        unique_count = int(unique_count)
+                    except (TypeError, ValueError):
+                        unique_count = 0
+                    if (
+                        name
+                        and not re.search(r"(^|_)(id|uuid|guid|code)$", name, re.IGNORECASE)
+                        and unique_count > 1
+                        and unique_count <= 20
+                        and (
+                            name in metadata.get("likely_category_columns", [])
+                            or any(token in dtype for token in ("utf8", "string", "categorical", "enum", "bool"))
+                        )
+                    ):
+                        blueprint["components"].insert(
+                            1,
+                            {
+                                "type": "chart",
+                                "title": f"Records by {name.replace('_', ' ')}",
+                                "diversity_role": "COMPARISON",
+                                "span": 6,
+                                "config": {
+                                    "chart_type": "bar_chart",
+                                    "columns": [name, name],
+                                    "x": name,
+                                    "y": name,
+                                    "group_by": None,
+                                    "aggregation": "count",
+                                    "limit": 15,
+                                },
+                                "_fallbackReason": "Added a category-count view because the generated dashboard had no valid chart.",
+                            },
+                        )
+                        break
+
+        # Prefer a compact three-view dashboard when the schema supports it;
+        # this also upgrades older cached dashboards without asking the LLM.
+        charts = [c for c in blueprint["components"] if c.get("type") == "chart"]
+        chart_families = {
+            str(c.get("config", {}).get("chart_type") or c.get("config", {}).get("type") or "")
+            .lower()
+            .replace("_chart", "")
+            .replace("_plot", "")
+            for c in charts
+        }
+        if len(charts) < 3 or (len(chart_families) < 2 and len(charts) < 4):
+            complementary = self._build_complementary_chart(charts, metadata)
+            if complementary and not any(
+                (c.get("config") or {}).get("columns") == complementary["config"]["columns"]
+                and (c.get("config") or {}).get("chart_type") == complementary["config"]["chart_type"]
+                for c in charts
+            ):
+                blueprint["components"].append(complementary)
 
         # Ensure layout_grid
         if "layout_grid" not in blueprint:
@@ -606,6 +796,182 @@ class AIDesignerService:
                         comp["_metric_family"] = family.value
 
         return blueprint
+
+    def _build_complementary_chart(
+        self, charts: List[Dict[str, Any]], metadata: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        """Build a deterministic second chart from profiled, compatible columns."""
+        column_metadata = metadata.get("column_metadata", [])
+        data_profile = metadata.get("data_profile", {})
+        cardinality = data_profile.get("cardinality", {})
+
+        def is_identifier(name: str) -> bool:
+            return bool(re.search(r"(^|_)(id|uuid|guid|code)$", name, re.IGNORECASE))
+
+        numeric_columns = []
+        date_columns = set(metadata.get("likely_date_columns", []))
+        likely_category_columns = set(metadata.get("likely_category_columns", []))
+        categorical_columns = set()
+
+        for column in column_metadata:
+            name = column.get("name")
+            if not name or is_identifier(name):
+                continue
+            dtype = str(column.get("type", "")).lower()
+            if isinstance(column.get("numeric_summary"), dict) or any(
+                token in dtype for token in ("int", "float", "double", "decimal")
+            ):
+                numeric_columns.append(name)
+            elif any(token in dtype for token in ("date", "time")):
+                date_columns.add(name)
+            elif name in likely_category_columns or any(
+                token in dtype for token in ("utf8", "string", "categorical", "enum", "bool")
+            ):
+                unique_count = cardinality.get(name, {}).get("unique_count", column.get("unique_count", 0))
+                try:
+                    unique_count = int(unique_count)
+                except (TypeError, ValueError):
+                    unique_count = 0
+                if 1 < unique_count <= 20:
+                    categorical_columns.add(name)
+
+        if not numeric_columns:
+            return None
+
+        chart_types = {
+            str(chart.get("config", {}).get("chart_type") or chart.get("config", {}).get("type") or "")
+            .lower()
+            .replace("_chart", "")
+            .replace("_plot", "")
+            for chart in charts
+        }
+        numeric = numeric_columns[0]
+        temporal = next((c["name"] for c in column_metadata if c.get("name") in date_columns), None)
+        category = next((c["name"] for c in column_metadata if c.get("name") in categorical_columns), None)
+
+        if temporal and "line" not in chart_types:
+            chart_type, x_column, y_column = "line_chart", temporal, numeric
+            role, title = "TREND", f"{numeric.replace('_', ' ').title()} over time"
+        elif category and "bar" not in chart_types:
+            chart_type, x_column, y_column = "bar_chart", category, numeric
+            role, title = "COMPARISON", f"Average {numeric.replace('_', ' ')} by {category.replace('_', ' ')}"
+        elif "histogram" not in chart_types:
+            chart_type, x_column, y_column = "histogram", numeric, None
+            role, title = "DISTRIBUTION", f"Distribution of {numeric.replace('_', ' ')}"
+        elif len(numeric_columns) > 1 and "scatter" not in chart_types:
+            x_column, y_column = numeric_columns[:2]
+            chart_type, role = "scatter_plot", "RELATIONSHIP"
+            title = f"{x_column.replace('_', ' ')} and {y_column.replace('_', ' ')}"
+        else:
+            return None
+
+        columns = [x_column] + ([y_column] if y_column else [])
+        return {
+            "type": "chart",
+            "title": title,
+            "diversity_role": role,
+            "span": 6,
+            "config": {
+                "chart_type": chart_type,
+                "columns": columns,
+                "x": x_column,
+                "y": y_column,
+                "group_by": None,
+                "aggregation": "mean",
+                "limit": 15,
+            },
+            "_fallbackReason": "Added a complementary view because the dashboard had only one chart.",
+        }
+
+    @staticmethod
+    def _numeric_measure_columns(metadata: Dict[str, Any]) -> List[str]:
+        """Numeric, non-identifier column names from dataset metadata."""
+        result: List[str] = []
+        for column in metadata.get("column_metadata", []) or []:
+            name = column.get("name")
+            if not name or re.search(r"(^|_)(id|uuid|guid|code)$", name, re.IGNORECASE):
+                continue
+            dtype = str(column.get("type", "")).lower()
+            if isinstance(column.get("numeric_summary"), dict) or any(
+                token in dtype for token in ("int", "float", "double", "decimal")
+            ):
+                result.append(name)
+        return result
+
+    def _build_fallback_blueprint(self, metadata: Dict[str, Any]) -> Dict[str, Any]:
+        """Deterministic dashboard used when the design LLM is unavailable.
+
+        Built only from profiled columns — no invented fields or metrics — so a
+        provider outage still leaves the user with a KPI row and two or three
+        complementary views instead of an empty dashboard.
+        """
+        column_metadata = metadata.get("column_metadata", []) or []
+
+        def is_identifier(name: str) -> bool:
+            return bool(re.search(r"(^|_)(id|uuid|guid|code)$", name, re.IGNORECASE))
+
+        numeric: List[str] = []
+        for column in column_metadata:
+            name = column.get("name")
+            if not name or is_identifier(name):
+                continue
+            dtype = str(column.get("type", "")).lower()
+            if isinstance(column.get("numeric_summary"), dict) or any(
+                token in dtype for token in ("int", "float", "double", "decimal")
+            ):
+                numeric.append(name)
+
+        if not numeric:
+            return {"components": [], "layout_grid": "repeat(4, 1fr)"}
+
+        total_patterns = re.compile(
+            r"\b(revenue|sales|cost|expense|amount|profit|income|total|count)\b", re.I
+        )
+        components: List[Dict[str, Any]] = []
+        for idx, name in enumerate(numeric[:4]):
+            label = name.replace("_", " ").strip().title()
+            is_total = bool(total_patterns.search(name))
+            components.append(
+                {
+                    "type": "kpi",
+                    "importance": "hero" if idx == 0 else "high",
+                    "span": 1,
+                    "title": f"{'Total' if is_total else 'Average'} {label}",
+                    "config": {
+                        "column": name,
+                        "aggregation": "sum" if is_total else "mean",
+                    },
+                    "_fallbackReason": "Deterministic KPI created because AI design was unavailable.",
+                }
+            )
+
+        charts: List[Dict[str, Any]] = []
+        for _ in range(3):
+            chart = self._build_complementary_chart(charts, metadata)
+            if not chart:
+                break
+            if any(
+                (existing.get("config") or {}).get("columns")
+                == (chart.get("config") or {}).get("columns")
+                for existing in charts
+            ):
+                break
+            chart["_fallbackReason"] = (
+                "Deterministic view created because AI design was unavailable."
+            )
+            charts.append(chart)
+
+        components.extend(charts)
+        return {
+            "components": components,
+            "layout_grid": "repeat(4, 1fr)",
+            "dashboard_story": (
+                f"Overview of {len(numeric)} numeric measures across "
+                f"{len(column_metadata)} profiled columns: category comparison, "
+                "distribution, and relationship views."
+            ),
+            "_fallback": True,
+        }
 
     def _validate_blueprint_component_with_data_stats(
         self, comp: Dict, metadata: Dict
@@ -645,8 +1011,41 @@ class AIDesignerService:
             cfg["column"] = actual_col
 
         elif ctype == "chart":
-            chart_type = cfg.get("chart_type", "bar")
+            # Accept both the current chart_type key and older LLM output that
+            # used type. Normalize aliases before validation/rendering.
+            raw_chart_type = str(
+                cfg.get("chart_type") or cfg.get("type") or "bar"
+            ).lower().strip()
+            chart_type_aliases = {
+                "bar_chart": "bar",
+                "line_chart": "line",
+                "pie_chart": "pie",
+                "scatter_plot": "scatter",
+                "hist": "histogram",
+                "box": "box_plot",
+                "violin_plot": "violin",
+                "grouped_bar_chart": "grouped_bar",
+                "stacked_bar_chart": "stacked_bar",
+                "multi_line_chart": "multi_line",
+            }
+            chart_type = chart_type_aliases.get(raw_chart_type, raw_chart_type)
+            cfg["chart_type"] = chart_type
+            cfg.pop("type", None)
+
             requested_cols = cfg.get("columns", [])
+            if isinstance(requested_cols, str):
+                requested_cols = [c.strip() for c in requested_cols.split(",") if c.strip()]
+            if not requested_cols:
+                # The dashboard prompt historically supplied x/y without the
+                # columns list required by this validator. Derive the ordered
+                # render columns so valid chart proposals are not discarded.
+                requested_cols = [cfg.get("x")]
+                y_columns = cfg.get("y")
+                if isinstance(y_columns, list):
+                    requested_cols.extend(y_columns)
+                else:
+                    requested_cols.append(y_columns)
+                requested_cols = [c for c in requested_cols if isinstance(c, str) and c]
 
             actual_cols = []
             for c in requested_cols:
@@ -674,6 +1073,22 @@ class AIDesignerService:
                     cfg["group_by"] = resolved if resolved else None
                 else:
                     cfg["group_by"] = None
+
+            # A chart must not group its series by its own x-axis. That creates
+            # one sparse, often single-point series per x value (for example,
+            # one legend entry per date) and makes the chart appear empty.
+            x_column = cfg.get("x") or actual_cols[0]
+            group_columns = cfg.get("group_by")
+            group_columns = group_columns if isinstance(group_columns, list) else [group_columns]
+            if x_column in group_columns:
+                cfg["group_by"] = None
+                # Cached traces still contain the old grouping, so force the
+                # frontend to hydrate this repaired config on its next load.
+                comp.pop("chart_data", None)
+                comp.pop("chartData", None)
+                fallback_reasons.append(
+                    "Removed redundant group_by matching the chart x-axis and refreshed its data."
+                )
 
             # Enforce Cardinality for Pie
             if chart_type in ["pie", "pie_chart", "donut"]:

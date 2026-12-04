@@ -240,7 +240,7 @@ const FormatPanel = ({ format, onUpdateFormat, chartType, chartTypes, onUpdateCh
                                     className={cn(
                                         "flex flex-col items-center gap-2 rounded-lg py-3 px-1 transition-all relative overflow-hidden group cursor-pointer",
                                         isActive
-                                            ? "bg-accent-primary text-white shadow-lg shadow-accent-primary/25"
+                                            ? "bg-accent-primary text-header shadow-lg shadow-accent-primary/25"
                                             : "bg-secondary/20 hover:bg-secondary/40 text-secondary hover:text-header"
                                     )}
                                 >
@@ -249,14 +249,14 @@ const FormatPanel = ({ format, onUpdateFormat, chartType, chartTypes, onUpdateCh
                                         isActive ? "bg-white/20" : "bg-surface group-hover:bg-accent-primary-light border border-black/5"
                                     )}>
                                         <div className={cn(
-                                            isActive ? "text-white" : "text-zinc-400 group-hover:text-header"
+                                            isActive ? "text-header" : "text-secondary group-hover:text-header"
                                         )}>
                                             {IconRenderer ? IconRenderer({ className: 'w-4 h-4' }) : null}
                                         </div>
                                     </div>
                                     <span className={cn(
                                         "text-[9.5px] font-black w-full text-center tracking-widest uppercase px-0.5",
-                                        isActive ? "text-white opacity-100" : "text-zinc-500 group-hover:text-zinc-800"
+                                        isActive ? "text-header opacity-100" : "text-muted group-hover:text-zinc-800"
                                     )}>
                                         {type.label.split(' ')[0]}
                                     </span>

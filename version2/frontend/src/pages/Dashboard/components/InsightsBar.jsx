@@ -15,7 +15,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
     Zap, TrendingUp, AlertTriangle, Lightbulb,
     ChevronDown, ChevronUp, Activity, BarChart3,
-    MessageSquare, Copy, Check, ArrowRight, Sparkles,
+    MessageSquare, Copy, Check, ArrowRight,
     Eye, FileText, ShieldAlert, GitBranch, Layers,
 } from 'lucide-react';
 import useChatStore from '../../../store/chatStore';
@@ -24,7 +24,7 @@ import InsightFeedback from '../../../components/features/feedback/InsightFeedba
 
 // ── Icon mapping ──────────────────────────────────────────────────────────────
 const ICON_MAP = {
-    success: Sparkles, info: Activity, warning: AlertTriangle,
+    success: Check, info: Activity, warning: AlertTriangle,
     trend: TrendingUp, anomaly: AlertTriangle, correlation: GitBranch,
     distribution: BarChart3, recommendation: Lightbulb,
     subspace: Eye, default: Zap,
@@ -199,7 +199,7 @@ const InsightsBar = ({ insights = [], loading = false }) => {
                 <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl flex items-center justify-center"
                         style={{ background: 'var(--accent-primary-light)', border: '1px solid var(--accent-primary)' }}>
-                        <Sparkles className="w-5 h-5 animate-pulse" style={{ color: 'var(--accent-primary)' }} />
+                        <Activity className="w-5 h-5 animate-pulse" style={{ color: 'var(--accent-primary)' }} />
                     </div>
                     <div>
                         <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Analyzing your data…</p>
@@ -226,7 +226,7 @@ const InsightsBar = ({ insights = [], loading = false }) => {
                 <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-lg flex items-center justify-center"
                         style={{ background: 'var(--accent-primary-light)', border: '1px solid var(--accent-primary)' }}>
-                        <Sparkles className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                        <Lightbulb className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
                     </div>
                     <div>
                         <h3 className="text-[14px] font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>

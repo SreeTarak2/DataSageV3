@@ -22,7 +22,7 @@ const DeleteConfirmModal = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+            className="absolute inset-0 bg-[var(--bg-overlay)] backdrop-blur-sm"
             onClick={onClose}
           />
 
@@ -38,17 +38,17 @@ const DeleteConfirmModal = ({
                 <div className="w-10 h-10 rounded-lg bg-red-500/20 flex items-center justify-center">
                   <AlertTriangle className="w-6 h-6 text-red-400" />
                 </div>
-                <h2 className="text-xl font-bold text-white">{title}</h2>
+                <h2 className="text-xl font-bold text-header">{title}</h2>
                 <button
                   onClick={onClose}
-                  className="ml-auto text-slate-400 hover:text-white transition-colors"
+                  className="ml-auto text-slate-400 hover:text-header transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
               <div className="mb-6">
-                <p className="text-slate-300 mb-2">{message}</p>
+                <p className="text-primary mb-2">{message}</p>
                 {itemName && (
                   <p className="text-sm text-slate-400">
                     <strong>Item:</strong> {itemName}
@@ -60,14 +60,14 @@ const DeleteConfirmModal = ({
                 <button
                   onClick={onClose}
                   disabled={isLoading}
-                  className="flex-1 py-2 px-4 rounded-lg bg-slate-600 text-white font-medium hover:bg-slate-700 transition-colors disabled:opacity-50"
+                  className="flex-1 py-2 px-4 rounded-lg bg-elevated text-header font-medium hover:bg-active transition-colors disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={onConfirm}
                   disabled={isLoading}
-                  className="flex-1 py-2 px-4 rounded-lg bg-red-500 text-white font-medium hover:bg-red-600 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+                  className="flex-1 py-2 px-4 rounded-lg bg-red-500 text-header font-medium hover:bg-destructive transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
                 >
                   {isLoading ? (
                     <>

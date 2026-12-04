@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Sparkles, Zap, Brain } from 'lucide-react';
+import { Zap, Brain } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -12,7 +12,7 @@ export const PremiumGlassmorphismLoader = ({ stage = 'analyzing', className }) =
   const stages = {
     analyzing: { label: 'Analyzing your question', icon: Brain, color: 'from-blue-400 to-cyan-400' },
     processing: { label: 'Processing data', icon: Zap, color: 'from-orange-400 to-pink-400' },
-    generating: { label: 'Generating insights', icon: Sparkles, color: 'from-amber-400 to-orange-400' },
+    generating: { label: 'Generating insights', icon: Brain, color: 'from-amber-400 to-orange-400' },
     reanalyzing: { label: 'Refining results', icon: Brain, color: 'from-emerald-400 to-teal-400' }
   };
 
@@ -143,7 +143,7 @@ export const MinimalistLineLoader = ({ stage = 'analyzing', className }) => {
           y2="40"
           stroke="currentColor"
           strokeWidth="2"
-          className="text-slate-300 dark:text-slate-600"
+          className="text-primary dark:text-slate-600"
           initial={{ pathLength: 0 }}
           animate={{ pathLength: 1 }}
           transition={{ duration: 1.5, repeat: Infinity }}
@@ -157,7 +157,7 @@ export const MinimalistLineLoader = ({ stage = 'analyzing', className }) => {
             cy="40"
             r="4"
             fill="currentColor"
-            className={i < config.step ? "text-blue-500" : "text-slate-300 dark:text-slate-600"}
+            className={i < config.step ? "text-blue-500" : "text-primary dark:text-slate-600"}
             animate={i < config.step ? { r: [4, 6, 4] } : {}}
             transition={{
               duration: 1,
@@ -220,7 +220,7 @@ export const AnimatedParticleLoader = ({ stage = 'analyzing', className }) => {
       className={cn(
         "flex flex-col items-center justify-center gap-6 p-8 rounded-2xl",
         "bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900",
-        "border border-slate-700/50 shadow-2xl",
+        "border border-[var(--border-hover)] shadow-2xl",
         className
       )}
     >
@@ -338,7 +338,7 @@ export const HybridSmartLoader = ({ stage = 'analyzing', showProgress = true, cl
     },
     generating: { 
       label: 'Generating insights', 
-      icon: Sparkles,
+      icon: Brain,
       color: 'amber',
       bgGradient: 'from-amber-500/10 to-orange-500/10',
       borderColor: 'border-amber-400/30'
@@ -396,7 +396,7 @@ export const HybridSmartLoader = ({ stage = 'analyzing', showProgress = true, cl
           {config.label}
         </p>
         {showProgress && (
-          <div className="mt-1.5 h-1 w-full bg-slate-700/40 rounded-full overflow-hidden">
+          <div className="mt-1.5 h-1 w-full bg-elevated/40 rounded-full overflow-hidden">
             <motion.div
               initial={{ width: '0%' }}
               animate={{ width: '100%' }}

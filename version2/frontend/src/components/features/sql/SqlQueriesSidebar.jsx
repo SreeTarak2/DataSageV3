@@ -39,7 +39,7 @@ const getColVisuals = (type, HashIcon, TypeIcon, CalendarIcon, CheckSquareIcon, 
     };
   }
   return { 
-    color: 'text-zinc-400/80', 
+    color: 'text-secondary/80', 
     icon: HelpIcon
   };
 };

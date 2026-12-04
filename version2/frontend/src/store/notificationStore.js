@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { notificationAPI } from '../services/api';
 
+let notificationFetchPromise = null;
+let unreadRefreshPromise = null;
+let lastUnreadRefreshAt = 0;
+
 /**
  * Notification store — in-app job notification inbox (bell).
  *
@@ -16,36 +20,58 @@ const useNotificationStore = create((set, get) => ({
   lastFetchedAt: 0,
 
   fetchAll: async () => {
+    if (notificationFetchPromise) return notificationFetchPromise;
     set({ loading: true });
+    const request = (async () => {
+      try {
+        const [listRes, unreadCount] = await Promise.all([
+          notificationAPI.getNotifications(50),
+          get().refreshUnread({ force: true }),
+        ]);
+        const notifications = listRes.data?.notifications || [];
+        set({
+          notifications,
+          unreadCount,
+          loading: false,
+          lastFetchedAt: Date.now(),
+        });
+        return { notifications, unreadCount };
+      } catch (err) {
+        console.warn('Failed to fetch notifications:', err?.message || err);
+        set({ loading: false });
+        return { notifications: get().notifications, unreadCount: get().unreadCount };
+      }
+    })();
+    notificationFetchPromise = request;
     try {
-      const [listRes, unreadRes] = await Promise.all([
-        notificationAPI.getNotifications(50),
-        notificationAPI.getUnreadCount(),
-      ]);
-      const notifications = listRes.data?.notifications || [];
-      const unreadCount = unreadRes.data?.unread_count ?? 0;
-      set({
-        notifications,
-        unreadCount,
-        loading: false,
-        lastFetchedAt: Date.now(),
-      });
-      return { notifications, unreadCount };
-    } catch (err) {
-      console.warn('Failed to fetch notifications:', err?.message || err);
-      set({ loading: false });
-      return { notifications: get().notifications, unreadCount: get().unreadCount };
+      return await request;
+    } finally {
+      if (notificationFetchPromise === request) notificationFetchPromise = null;
     }
   },
 
-  refreshUnread: async () => {
-    try {
-      const res = await notificationAPI.getUnreadCount();
-      set({ unreadCount: res.data?.unread_count ?? 0 });
-      return res.data?.unread_count ?? 0;
-    } catch (err) {
-      console.warn('Failed to refresh unread count:', err?.message || err);
+  refreshUnread: async ({ force = false } = {}) => {
+    if (unreadRefreshPromise) return unreadRefreshPromise;
+    if (!force && Date.now() - lastUnreadRefreshAt < 15000) {
       return get().unreadCount;
+    }
+
+    lastUnreadRefreshAt = Date.now();
+    const request = (async () => {
+      try {
+        const res = await notificationAPI.getUnreadCount();
+        set({ unreadCount: res.data?.unread_count ?? 0 });
+        return res.data?.unread_count ?? 0;
+      } catch (err) {
+        console.warn('Failed to refresh unread count:', err?.message || err);
+        return get().unreadCount;
+      }
+    })();
+    unreadRefreshPromise = request;
+    try {
+      return await request;
+    } finally {
+      if (unreadRefreshPromise === request) unreadRefreshPromise = null;
     }
   },
 

@@ -197,10 +197,10 @@ const RelationshipGraph = ({ connId, isDark }) => {
     return (
       <div className={cn(
         "flex flex-col items-center justify-center py-16 gap-4 rounded-2xl border",
-        isDark ? "bg-[#131316] border-white/[0.04]" : "bg-white border-gray-200"
+        isDark ? "bg-surface border-border" : "bg-white border-border"
       )}>
         <Loader2 className="w-6 h-6 animate-spin text-orange-500" />
-        <p className={cn("text-xs font-semibold", isDark ? "text-gray-500" : "text-gray-400")}>
+        <p className={cn("text-xs font-semibold", isDark ? "text-muted" : "text-secondary")}>
           Discovering relationships...
         </p>
       </div>
@@ -211,7 +211,7 @@ const RelationshipGraph = ({ connId, isDark }) => {
     return (
       <div className={cn(
         "flex flex-col items-center justify-center py-12 gap-3 rounded-2xl border",
-        isDark ? "bg-[#131316] border-white/[0.04]" : "bg-white border-gray-200"
+        isDark ? "bg-surface border-border" : "bg-white border-border"
       )}>
         <p className={cn("text-xs text-center px-8", isDark ? "text-red-400" : "text-red-500")}>
           {error}
@@ -232,12 +232,12 @@ const RelationshipGraph = ({ connId, isDark }) => {
     return (
       <div className={cn(
         "rounded-2xl border p-6",
-        isDark ? "bg-[#131316] border-white/[0.04]" : "bg-white border-gray-200"
+        isDark ? "bg-surface border-border" : "bg-white border-border"
       )}>
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <div className="w-1.5 h-1.5 rounded-full bg-orange-500" />
-            <h3 className={cn("text-xs font-bold uppercase tracking-wider", isDark ? "text-gray-300" : "text-gray-700")}>
+            <h3 className={cn("text-xs font-bold uppercase tracking-wider", isDark ? "text-primary" : "text-gray-700")}>
               Table Relationships
             </h3>
           </div>
@@ -251,11 +251,11 @@ const RelationshipGraph = ({ connId, isDark }) => {
           </button>
         </div>
         <div className="flex flex-col items-center justify-center py-10 gap-3">
-          <Table size={28} className={isDark ? "text-gray-600" : "text-gray-300"} />
-          <p className={cn("text-xs text-center", isDark ? "text-gray-500" : "text-gray-400")}>
+          <Table size={28} className={isDark ? "text-muted" : "text-primary"} />
+          <p className={cn("text-xs text-center", isDark ? "text-muted" : "text-secondary")}>
             No foreign key constraints detected.
           </p>
-          <p className={cn("text-[10px] text-center max-w-sm", isDark ? "text-gray-600" : "text-gray-400")}>
+          <p className={cn("text-[10px] text-center max-w-sm", isDark ? "text-muted" : "text-secondary")}>
         No foreign key constraints or inferred relationships found. Foreign keys must be declared at the
         database level, or extract multiple tables from this connection for cross-dataset inference.
       </p>
@@ -267,21 +267,21 @@ const RelationshipGraph = ({ connId, isDark }) => {
   return (
     <div className={cn(
       "rounded-2xl border overflow-hidden",
-      isDark ? "bg-[#131316] border-white/[0.04]" : "bg-white border-gray-200"
+      isDark ? "bg-surface border-border" : "bg-white border-border"
     )}>
       {/* Header */}
       <div className={cn(
         "flex items-center justify-between px-5 py-3 border-b",
-        isDark ? "border-white/[0.04]" : "border-gray-100"
+        isDark ? "border-border" : "border-gray-100"
       )}>
         <div className="flex items-center gap-2.5">
           <div className="w-1.5 h-1.5 rounded-full bg-orange-500" />
-          <h3 className={cn("text-xs font-bold uppercase tracking-wider", isDark ? "text-gray-300" : "text-gray-700")}>
+          <h3 className={cn("text-xs font-bold uppercase tracking-wider", isDark ? "text-primary" : "text-gray-700")}>
             Table Relationships
           </h3>
           <span className={cn(
             "text-[10px] font-semibold px-1.5 py-0.5 rounded",
-            isDark ? "bg-white/[0.04] text-gray-500" : "bg-gray-100 text-gray-500"
+            isDark ? "bg-[var(--bg-active)] text-muted" : "bg-gray-100 text-muted"
           )}>
             {foreignKeys.length} FK{foreignKeys.length !== 1 ? 's' : ''}
           </span>
@@ -310,7 +310,7 @@ const RelationshipGraph = ({ connId, isDark }) => {
                 "text-[10px] font-semibold px-2 py-1 rounded-lg transition-colors cursor-pointer",
                 showInferred
                   ? (isDark ? "bg-purple-500/15 text-purple-400" : "bg-purple-100 text-purple-600")
-                  : (isDark ? "bg-white/[0.04] text-gray-500" : "bg-gray-100 text-gray-500")
+                  : (isDark ? "bg-[var(--bg-active)] text-muted" : "bg-gray-100 text-muted")
               )}
               title="Toggle inferred relationships"
             >
@@ -322,7 +322,7 @@ const RelationshipGraph = ({ connId, isDark }) => {
             onClick={() => fetchForeignKeys(true)}
             className={cn(
               "p-1.5 rounded-lg transition-colors cursor-pointer",
-              isDark ? "hover:bg-white/[0.06] text-gray-500 hover:text-gray-300" : "hover:bg-gray-100 text-gray-400 hover:text-gray-600"
+              isDark ? "hover:bg-white/[0.06] text-muted hover:text-primary" : "hover:bg-gray-100 text-secondary hover:text-muted"
             )}
             title="Re-query live database"
           >
@@ -333,7 +333,7 @@ const RelationshipGraph = ({ connId, isDark }) => {
             onClick={handleZoomIn}
             className={cn(
               "p-1.5 rounded-lg transition-colors cursor-pointer",
-              isDark ? "hover:bg-white/[0.06] text-gray-500 hover:text-gray-300" : "hover:bg-gray-100 text-gray-400 hover:text-gray-600"
+              isDark ? "hover:bg-white/[0.06] text-muted hover:text-primary" : "hover:bg-gray-100 text-secondary hover:text-muted"
             )}
             title="Zoom in"
           >
@@ -344,7 +344,7 @@ const RelationshipGraph = ({ connId, isDark }) => {
             onClick={handleZoomOut}
             className={cn(
               "p-1.5 rounded-lg transition-colors cursor-pointer",
-              isDark ? "hover:bg-white/[0.06] text-gray-500 hover:text-gray-300" : "hover:bg-gray-100 text-gray-400 hover:text-gray-600"
+              isDark ? "hover:bg-white/[0.06] text-muted hover:text-primary" : "hover:bg-gray-100 text-secondary hover:text-muted"
             )}
             title="Zoom out"
           >
@@ -352,7 +352,7 @@ const RelationshipGraph = ({ connId, isDark }) => {
           </button>
           <span className={cn(
             "text-[10px] font-mono min-w-[36px] text-center",
-            isDark ? "text-gray-600" : "text-gray-400"
+            isDark ? "text-muted" : "text-secondary"
           )}>
             {Math.round(zoom * 100)}%
           </span>
@@ -572,7 +572,7 @@ const RelationshipGraph = ({ connId, isDark }) => {
         {/* Empty state overlay for no edges */}
         {edges.length === 0 && (
           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-            <p className={cn("text-[11px] font-semibold", isDark ? "text-gray-600" : "text-gray-400")}>
+            <p className={cn("text-[11px] font-semibold", isDark ? "text-muted" : "text-secondary")}>
               No relationships between {nodes.length} tables
             </p>
           </div>
@@ -582,7 +582,7 @@ const RelationshipGraph = ({ connId, isDark }) => {
       {/* Footer: Legend */}
       <div className={cn(
         "flex items-center justify-between px-5 py-2.5 border-t text-[10px]",
-        isDark ? "border-white/[0.04] text-gray-500" : "border-gray-100 text-gray-400"
+        isDark ? "border-border text-muted" : "border-gray-100 text-secondary"
       )}>
         <div className="flex items-center gap-4">
           <span className="flex items-center gap-1.5">

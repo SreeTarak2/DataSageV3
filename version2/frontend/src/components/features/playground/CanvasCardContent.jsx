@@ -242,7 +242,7 @@ function ChartCardContent({ config, cardId, isSelected, onUpdateConfig, linkedCo
         <div className="absolute inset-0 flex items-center justify-center">
           <div className="flex flex-col items-center gap-2">
             <Loader2 className="w-5 h-5 animate-spin" style={{ color: '#3b82f6' }} />
-            <span className="text-[11px]" style={{ color: 'rgba(255,255,255,0.4)' }}>
+            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
               Generating chart...
             </span>
           </div>
@@ -253,8 +253,8 @@ function ChartCardContent({ config, cardId, isSelected, onUpdateConfig, linkedCo
     if (chartError && !hasChart) {
       return (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center">
-          <AlertCircle className="w-5 h-5" style={{ color: 'rgba(239,68,68,0.6)' }} />
-          <p className="text-[11px]" style={{ color: 'rgba(255,255,255,0.5)' }}>
+          <AlertCircle className="w-5 h-5" style={{ color: 'var(--accent-error)' }} />
+          <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
             {chartError}
           </p>
           {xColumn && yColumns.length > 0 && (
@@ -263,8 +263,8 @@ function ChartCardContent({ config, cardId, isSelected, onUpdateConfig, linkedCo
                 fetchRef.current = null;
                 onUpdateConfig({ chartData: null, chartLayout: null, __clientSideFallback: false });
               }}
-              className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium mt-1"
-              style={{ border: '1px solid rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.5)' }}
+              className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium mt-1 hover:bg-[var(--bg-secondary)] transition-colors"
+              style={{ border: '1px solid var(--border)', color: 'var(--text-secondary)' }}
             >
               <RefreshCw className="w-3 h-3" /> Retry
             </button>
@@ -308,8 +308,10 @@ function ChartCardContent({ config, cardId, isSelected, onUpdateConfig, linkedCo
 
     return (
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 text-center">
-        <BarChart3 className="w-6 h-6" style={{ color: 'rgba(255,255,255,0.15)' }} />
-        <p className="text-[11px]" style={{ color: 'rgba(255,255,255,0.3)' }}>
+        <div className="p-2 rounded-lg" style={{ background: 'rgba(59,130,246,0.1)' }}>
+          <BarChart3 className="w-5 h-5" style={{ color: '#3b82f6' }} />
+        </div>
+        <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
           {!linkedDatasetId
             ? 'Link a dataset and configure X/Y axes'
             : yColumns.length === 0
@@ -412,7 +414,7 @@ function KpiCardContent({ config, linkedDatasetData }) {
         </div>
       )}
       {!linkedDatasetData?.length && (
-        <p className="text-[10px] mt-1 px-2 py-0.5 rounded" style={{ background: 'rgba(251,191,36,0.1)', color: '#f59e0b' }}>
+        <p className="text-[10px] mt-1 px-2 py-0.5 rounded font-medium" style={{ background: 'rgba(245,158,11,0.12)', color: 'var(--accent-warning)' }}>
           Link a dataset
         </p>
       )}
@@ -512,7 +514,7 @@ function TableCardContent({ config, linkedDatasetData }) {
               className="transition-colors"
               style={{
                 borderBottom: '1px solid var(--border)',
-                background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.02)',
+                background: i % 2 === 0 ? 'transparent' : 'var(--bg-primary)',
               }}
             >
               {displayColumns.map((col) => {

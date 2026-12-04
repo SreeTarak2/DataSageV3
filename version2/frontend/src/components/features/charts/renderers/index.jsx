@@ -8,7 +8,7 @@
  *
  * Features:
  * - dataZoom slider + inside zoom for interactive exploration
- * - echarts.connect group for shared hover/tooltip across charts
+ * - brush support for cross-filtering
  * - Brush selection for cross-filtering
  * - Double-click drill-down
  *
@@ -55,8 +55,11 @@ const ChartRenderer = memo(({
   crossFilter,
   chartFilterField,
   theme = 'dark',
+  componentId,
+  showExport = false,
+  exportName = 'chart',
 }) => {
-  // Stable ID for echarts.connect group membership
+  // Stable ID identifying this chart in brush/cross-filter events
   const chartId = useId();
 
   const option = useMemo(() => {
@@ -121,6 +124,9 @@ const ChartRenderer = memo(({
       style={style}
       onPointClick={onPointClick}
       chartId={chartId}
+      ownerId={componentId}
+      showExport={showExport}
+      exportName={exportName}
     />
   );
 });

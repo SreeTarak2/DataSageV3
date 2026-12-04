@@ -1,10 +1,10 @@
 # BYOK (Bring Your Own Key) Implementation Plan
 
-Status: **Planned** — not started
+Status: **Shipped** — OpenAI, Anthropic, DeepSeek, Google, Mistral, GLM (Z.ai)
 
 ## Goal
 
-Enterprise users bring their own API keys (OpenAI, DeepSeek, Anthropic, Google) instead of routing all traffic through the platform's OpenRouter proxy. Keys encrypted at rest with Fernet. Cost tracked for analytics only — no platform billing for BYOK calls.
+Enterprise users bring their own API keys (OpenAI, Anthropic, DeepSeek, Google, Mistral, GLM) instead of routing all traffic through the platform's OpenRouter proxy. Keys encrypted at rest with Fernet. Cost tracked for analytics only — no platform billing for BYOK calls.
 
 ---
 
@@ -84,7 +84,7 @@ Three layers added:
 | File | Purpose |
 |------|---------|
 | `llm/providers/__init__.py` | `ProviderRouter` class with `call()` and `call_streaming()` |
-| `llm/providers/openai_compat.py` | OpenAI + DeepSeek (same chat completions format) |
+| `llm/providers/openai_compat.py` | OpenAI, DeepSeek, Mistral, GLM (same chat completions format) |
 | `llm/providers/anthropic.py` | Anthropic Messages API |
 | `llm/providers/google.py` | Google Gemini SDK |
 
@@ -146,6 +146,32 @@ async def call(self, ..., user_id=None, ...):
 | `main.py` | Register `api/api_keys/routes.py` router |
 | `pyproject.toml` | Add `cryptography` dependency |
 | `.env.example` | Document `BYOK_ENABLED` and `DB_ENCRYPTION_KEY` |
+
+---
+
+## Adding a Provider
+
+Providers are data-driven via `PROVIDER_REGISTRY` in `db/models/user_api_key.py`:
+
+```python
+"newprovider": ProviderSpec(
+    label="New Provider",
+    base_url="https://api.newprovider.com/v1",
+    models_endpoint="https://api.newprovider.com/v1/models",
+    auth="bearer",  # or "anthropic" / "google_query"
+    model_filters=("newprovider",),
+    fallback_models=("model-a", "model-b"),
+),
+```
+
+Then:
+
+1. Register the adapter in `llm/providers/__init__.py` (reuse `openai_compat` when the provider is OpenAI-compatible).
+2. Add its models to `BYOK_ROLE_MODEL_MAPPING` in `core/config.py` so auto-pick prefers them.
+3. Add the provider to `PROVIDERS` / `PROVIDER_ICON_MAP` in the frontend.
+
+`SUPPORTED_PROVIDERS`, `PROVIDER_PRIORITY`, `PROVIDER_BASE_URLS`, and
+`PROVIDER_MODEL_LIST_ENDPOINTS` are derived from the registry automatically.
 
 ---
 

@@ -14,14 +14,16 @@ import { DeleteConfirmDialog } from '../ui/delete-confirm-dialog';
 import { toast } from 'react-hot-toast';
 import { cn } from '../../lib/utils';
 import { useAuth } from '../../store/authStore';
+import { keysAPI } from '../../services/api';
 import { ProfileDropdown } from '../ui/ProfileDropdown';
 import useSidebarStore from '../../store/sidebarStore';
 import useConnectorStore from '../../store/connectorStore';
+import useProjectStore from '../../store/projectStore';
 import { useWorkspacePermission } from '../../hooks/useWorkspacePermission';
 
 /* ─── Nav items ─── */
 const NAV_ITEMS = [
-    { icon: LayoutDashboard, label: 'Dashboard', path: '/app/dashboard' },
+    { icon: LayoutDashboard, label: 'Home', path: '/app/dashboard' },
     { icon: FolderKanban, label: 'Projects', path: '/app/projects' },
     { icon: Layers, label: 'Playground', path: '/app/playground' },
     { icon: Terminal, label: 'SQL Editor', path: '/app/sql' },
@@ -44,12 +46,42 @@ const Sidebar = () => {
     const loadConversations = useChatStore((s) => s.loadConversations);
     const { logout, user } = useAuth();
     const { isViewer, role } = useWorkspacePermission();
+    const currentProject = useProjectStore((s) => s.current);
 
     const { expanded, toggle } = useSidebarStore();
     const [isHovered, setIsHovered] = useState(false);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState(null); // { id, name, type } | null
     const [deletingId, setDeletingId] = useState(null); // id of item currently being deleted
+    // Label shown on the "Model" row: the active BYOK provider if the user has
+    // a saved API key, otherwise the platform default (OpenRouter).
+    const [modelLabel, setModelLabel] = useState('OpenRouter');
+
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            try {
+                const [keysRes, providersRes] = await Promise.all([
+                    keysAPI.listKeys(),
+                    keysAPI.listProviders(),
+                ]);
+                if (cancelled) return;
+                const providers = providersRes.data?.providers || [];
+                const labels = Object.fromEntries(providers.map((p) => [p.id, p.label]));
+                // Match the backend's auto-pick order (PROVIDER_PRIORITY = registry order)
+                const order = providers.map((p) => p.id);
+                const active = (keysRes.data?.keys || [])
+                    .filter((k) => k.is_active !== false)
+                    .sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider));
+                if (active.length > 0) {
+                    setModelLabel(labels[active[0].provider] || active[0].provider);
+                }
+            } catch {
+                // BYOK disabled or request failed — keep the OpenRouter default
+            }
+        })();
+        return () => { cancelled = true; };
+    }, []);
 
     useEffect(() => {
         if (sessionStorage.getItem("logo_processed_v3")) return;
@@ -240,8 +272,13 @@ const Sidebar = () => {
 
         return Object.values(conversations)
             .map((conv) => {
-                const messages = conv.messages || [];
-                const lastMessage = messages[messages.length - 1];
+                // Slim list carries no message bodies — fall back to server previews
+                const messages = conv.messages?.length
+                    ? conv.messages
+                    : (conv.firstUserMessage ? [{ role: 'user', content: conv.firstUserMessage }] : []);
+                const lastMessage = conv.messages?.length
+                    ? messages[messages.length - 1]
+                    : (conv.lastMessage ? { role: 'assistant', content: conv.lastMessage } : null);
                 const rawSnippet = typeof lastMessage?.content === 'string' ? lastMessage.content : '';
                 const snippet = rawSnippet ? stripMarkdown(rawSnippet) : 'No messages yet';
                 // Prefer backend-generated title (from auto_name_conversation) over heuristic
@@ -309,7 +346,7 @@ const Sidebar = () => {
                                     title="Go to Dashboard"
                                 >
                                     <img src="/logo.png" alt="Signal Logo" className="h-6 w-6 object-contain shrink-0" />
-                                    <span className="text-[16px] font-semibold tracking-tight text-blue-500 leading-none">
+                                    <span className="text-[16px] font-semibold tracking-tight leading-none" style={{ color: 'var(--text-header)' }}>
                                         Signal
                                     </span>
                                 </button>
@@ -359,7 +396,9 @@ const Sidebar = () => {
                             return (
                                 <NavLink
                                     key={item.path}
-                                    to={item.path}
+                                    to={item.label === 'SQL Editor' && currentProject?.id
+                                        ? `/app/projects/${currentProject.id}/sql`
+                                        : item.path}
                                     className={({ isActive }) =>
                                         cn(
                                             "relative flex items-center rounded-md transition-all duration-200 group border border-transparent",
@@ -373,6 +412,12 @@ const Sidebar = () => {
                                 >
                                     {({ isActive }) => (
                                         <>
+                                            {isActive && !expanded && (
+                                                <span
+                                                    className="absolute left-0 top-1/2 -translate-y-1/2 w-[2px] h-5 rounded-full"
+                                                    style={{ background: 'var(--accent-secondary)' }}
+                                                />
+                                            )}
                                             <item.icon className={cn("shrink-0 transition-colors", expanded ? "w-[15px] h-[15px]" : "w-5 h-5")} />
                                             {expanded && (
                                                 <span className="text-[13px] font-normal truncate flex-1 transition-colors">{item.label}</span>
@@ -414,20 +459,14 @@ const Sidebar = () => {
 
                     {expanded && (
                         <>
-                            <div className="mb-1.5 px-2.5 mt-2 flex items-center justify-between">
-                                <span className="text-[12px] font-medium text-[var(--text-secondary)]/70">
-                                    Sources
-                                </span>
-                            </div>
-
-                            {connectorItems.length === 0 ? (
-                                <div
-                                    className="px-2.5 py-2 text-[12px] text-[var(--text-secondary)]/70"
-                                >
-                                    No active sources
-                                </div>
-                            ) : (
-                                <div className="flex flex-col gap-0.5 mb-4">
+                            {connectorItems.length > 0 && (
+                                <>
+                                    <div className="mb-1.5 px-2.5 mt-2 flex items-center justify-between">
+                                        <span className="text-[12px] font-medium text-[var(--text-secondary)]/70">
+                                            Connected Sources
+                                        </span>
+                                    </div>
+                                    <div className="flex flex-col gap-0.5 mb-4">
                                     {connectorItems.map((conn) => {
                                         const isActive = window.location.pathname + window.location.search === conn.path;
                                         
@@ -515,7 +554,8 @@ const Sidebar = () => {
                                             </div>
                                         );
                                     })}
-                                </div>
+                                    </div>
+                                </>
                             )}
 
                             <div className="mb-1.5 px-2.5 mt-2 flex items-center justify-between">
@@ -625,7 +665,7 @@ const Sidebar = () => {
                             email: user?.email || 'user@signal.ai',
                             avatar: user?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.full_name || user?.username || 'User')}&background=6366f1&color=fff`,
                             subscription: user?.subscription || 'GUEST',
-                            model: 'OpenRouter'
+                            model: modelLabel
                         }}
                         onLogout={() => {
                             logout();

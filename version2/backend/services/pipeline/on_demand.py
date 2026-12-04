@@ -86,12 +86,14 @@ async def ensure_kpis(
     # ── 3. Generate KPIs ────────────────────────────────────────────────
     try:
         from services.ai.intelligent_kpi_generator import intelligent_kpi_generator
-        from db.database import get_database as _get_db
 
-        db = _get_db()
-        datasets_collection = db.uploads
-        doc = await datasets_collection.find_one(
-            {"_id": dataset_id}, {"metadata.domain_intelligence": 1}
+        # Workspace-scoped read: resolves the caller's effective workspace and
+        # pins the filter, so a dataset_id from another tenant cannot leak
+        # domain metadata.
+        doc = await enhanced_dataset_service.get_dataset_doc(
+            dataset_id,
+            user_id,
+            projection={"metadata.domain_intelligence": 1},
         )
         domain = "general"
         metadata = {}
@@ -106,6 +108,7 @@ async def ensure_kpis(
             max_kpis=6,
             dataset_metadata=metadata or {},
             dataset_id=dataset_id,
+            user_id=user_id,
         )
 
         # Cache for subsequent calls

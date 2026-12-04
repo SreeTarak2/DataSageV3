@@ -158,10 +158,20 @@ def build_provenance(
 
 def _infer_format(profile: ColumnProfile, value: Any) -> str:
     name = profile.name.lower()
+    _PERCENT_NAMES = ("rate", "ratio", "percent", "pct", "margin", "conversion", "retention", "accuracy")
+    if profile.is_bounded_01:
+        return "percentage"
+    if profile.role == ColumnRole.RATE:
+        # Scores on a 0-10 / 0-100 scale (anxiety_score, nps, grade) are points,
+        # not percentages — only genuine bounded/percentage metrics get the %.
+        col_max = profile.col_max
+        if any(t in name for t in _PERCENT_NAMES):
+            return "percentage"
+        if col_max is not None and col_max <= 1:
+            return "percentage"
+        return "decimal"
     if any(t in name for t in ("revenue", "sales", "cost", "amount", "price", "value", "profit", "income", "expense", "budget", "salary", "fee", "gmv")):
         return "currency"
-    if profile.role == ColumnRole.RATE or profile.is_bounded_01:
-        return "percentage"
     if any(t in name for t in ("rate", "ratio", "percent", "pct", "margin")):
         return "percentage"
     if any(t in name for t in ("duration", "latency", "days", "hours", "ms", "seconds")):

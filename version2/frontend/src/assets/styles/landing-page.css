@@ -10,15 +10,15 @@
   --lp-accent: #F97316;
   --lp-accent-hover: #EA580C;
   --lp-accent-soft: rgba(249, 115, 22, 0.1);
-  --lp-accent-border: rgba(249, 115, 22, 0.22);
+  --lp-accent-border: rgba(249, 115, 22, 0.28);
   --lp-bg: #0A0A0A;
-  --lp-surface: #0D0D0F;
-  --lp-surface-2: #121215;
-  --lp-border: rgba(255, 255, 255, 0.08);
-  --lp-border-strong: rgba(255, 255, 255, 0.16);
-  --lp-text: #FFFFFF;
-  --lp-text-secondary: #B0B0B0;
-  --lp-text-muted: #737373;
+  --lp-surface: #121214;
+  --lp-surface-2: #17171A;
+  --lp-border: rgba(255, 255, 255, 0.07);
+  --lp-border-strong: rgba(255, 255, 255, 0.14);
+  --lp-text: #FAFAFA;
+  --lp-text-secondary: #A8A29E;
+  --lp-text-muted: #78716C;
 }
 
 /* ── Layout ─────────────────────────────────────────────────────────────── */

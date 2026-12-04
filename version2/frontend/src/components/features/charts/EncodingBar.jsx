@@ -65,7 +65,7 @@ const EncodingBar = ({
                 "flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-widest transition-all relative overflow-hidden group cursor-pointer",
                 disabled ? "opacity-20 grayscale cursor-not-allowed" : "",
                 active
-                    ? "bg-accent-primary text-white shadow-lg shadow-accent-primary/30"
+                    ? "bg-accent-primary text-header shadow-lg shadow-accent-primary/30"
                     : variant === "primary"
                         ? "bg-header text-surface shadow-xl shadow-black/10"
                         : "bg-secondary/20 text-secondary hover:bg-secondary/40 hover:text-header transition-colors"
@@ -86,7 +86,7 @@ const EncodingBar = ({
                     className={cn(
                         "p-2 rounded-lg transition-all shadow-sm cursor-pointer",
                         showDataPanel
-                            ? "bg-accent-primary text-white shadow-lg shadow-accent-primary/20"
+                            ? "bg-accent-primary text-header shadow-lg shadow-accent-primary/20"
                             : "bg-secondary/20 text-muted hover:text-header hover:bg-secondary/40"
                     )}
                     title={showDataPanel ? "Close Dimensions" : "Open Dimensions"}
@@ -132,7 +132,7 @@ const EncodingBar = ({
                     whileHover={{ rotate: 180, scale: 1.1 }}
                     transition={{ duration: 0.8 }}
                     onClick={onRefresh}
-                    className="p-2 rounded-full bg-accent-primary shadow-lg shadow-accent-primary/20 text-white cursor-pointer"
+                    className="p-2 rounded-full bg-accent-primary shadow-lg shadow-accent-primary/20 text-header cursor-pointer"
                     title="Compute Visualization"
                 >
                     <RefreshCw size={18} strokeWidth={3} />
@@ -160,7 +160,7 @@ const EncodingBar = ({
                     className={cn(
                         "ml-3 p-2 rounded-lg transition-all shadow-sm cursor-pointer",
                         showFormatPanel
-                            ? "bg-accent-primary text-white shadow-lg shadow-accent-primary/20"
+                            ? "bg-accent-primary text-header shadow-lg shadow-accent-primary/20"
                             : "bg-secondary/20 text-muted hover:text-header hover:bg-secondary/40"
                     )}
                     title={showFormatPanel ? "Close Properties" : "Open Properties"}

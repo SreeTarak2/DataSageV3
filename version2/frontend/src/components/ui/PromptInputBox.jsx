@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, forwardRef, createContext, useContext, useId } from "react";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowUp, Paperclip, Square, X, Loader2, Sparkles, Command, Search, Brain, Zap } from "lucide-react";
+import { ArrowUp, Paperclip, Square, X, Loader2, Command, Search, Brain, Zap } from "lucide-react";
 import { motion, AnimatePresence, useMotionTemplate, useMotionValue } from "framer-motion";
 import { cn } from "@/lib/utils";
 
@@ -48,7 +48,7 @@ const DialogOverlay = forwardRef(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-black/60 backdrop-blur-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-50 bg-[var(--bg-overlay)] backdrop-blur-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className
     )}
     {...props}
@@ -68,7 +68,7 @@ const DialogContent = forwardRef(({ className, children, ...props }, ref) => (
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 z-10 rounded-full bg-white/5 p-2 hover:bg-white/10 transition-all border border-[var(--border)]">
+      <DialogPrimitive.Close className="absolute right-4 top-4 z-10 rounded-full bg-[var(--bg-active)] p-2 hover:bg-white/10 transition-all border border-[var(--border)]">
         <X className="h-4 w-4 text-[var(--text-primary)]" />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
@@ -214,7 +214,7 @@ const CommandMenu = ({ visible }) => (
         exit={{ opacity: 0, y: 10, scale: 0.95 }}
         className="absolute bottom-full left-0 mb-4 w-64 bg-[var(--bg-surface)] backdrop-blur-xl border border-[var(--border)] rounded-xl shadow-2xl overflow-hidden z-50"
       >
-        <div className="p-2 border-b border-[var(--border)] bg-white/5 flex items-center gap-2">
+        <div className="p-2 border-b border-[var(--border)] bg-[var(--bg-active)] flex items-center gap-2">
           <Command className="w-3.5 h-3.5 text-orange-500 dark:text-p2-amber" />
           <span className="text-[10px] font-bold uppercase tracking-widest text-[var(--text-secondary)]">Quick Commands</span>
         </div>
@@ -358,15 +358,15 @@ export const PromptInputBox = forwardRef((props, ref) => {
                     transition={{ delay: idx * 0.05 }}
                     className="relative group h-16 w-16"
                   >
-                    <img src={img.previewUrl || img.url} alt="upload" className="w-full h-full object-cover rounded-lg border border-[var(--border)] bg-white/5" />
+                    <img src={img.previewUrl || img.url} alt="upload" className="w-full h-full object-cover rounded-lg border border-[var(--border)] bg-[var(--bg-active)]" />
                     <button 
                       onClick={() => onRemoveImage?.(img.id)}
-                      className="absolute -top-2 -right-2 p-1 bg-black/80 backdrop-blur-md rounded-full shadow-lg border border-white/20 opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 hover:bg-black hover:border-white/40 transition-all duration-200 z-10"
+                      className="absolute -top-2 -right-2 p-1 bg-black/80 backdrop-blur-md rounded-full shadow-lg border border-[var(--border-strong)] opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 hover:bg-black hover:border-white/40 transition-all duration-200 z-10"
                     >
-                      <X className="w-3 h-3 text-white drop-shadow-md" />
+                      <X className="w-3 h-3 text-header drop-shadow-md" />
                     </button>
                     {img.uploading && (
-                      <div className="absolute inset-0 bg-black/40 rounded-lg flex items-center justify-center">
+                      <div className="absolute inset-0 bg-[var(--bg-overlay)] rounded-lg flex items-center justify-center">
                         <Loader2 className="w-4 h-4 text-orange-500 animate-spin" />
                       </div>
                     )}
@@ -400,7 +400,7 @@ export const PromptInputBox = forwardRef((props, ref) => {
                       whileHover={{ scale: 1.1, backgroundColor: 'rgba(234, 88, 12, 0.1)' }}
                       whileTap={{ scale: 0.95 }}
                       onClick={onAttachClick}
-                      className="flex-shrink-0 w-8 h-8 flex items-center justify-center rounded-full border border-[var(--border)] bg-white/5 text-[var(--text-secondary)] hover:text-orange-500 transition-colors"
+                      className="flex-shrink-0 w-8 h-8 flex items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg-active)] text-[var(--text-secondary)] hover:text-orange-500 transition-colors"
                     >
                       <Paperclip className="w-4 h-4" />
                     </motion.button>
@@ -440,8 +440,8 @@ export const PromptInputBox = forwardRef((props, ref) => {
                       className={cn(
                         "w-9 h-9 flex items-center justify-center rounded-full transition-all duration-300",
                         hasContent 
-                          ? "bg-orange-500 text-white shadow-md shadow-orange-500/20" 
-                          : "bg-white/5 text-[var(--text-secondary)] border border-[var(--border)] cursor-not-allowed"
+                          ? "bg-orange-500 text-header shadow-md shadow-orange-500/20" 
+                          : "bg-[var(--bg-active)] text-[var(--text-secondary)] border border-[var(--border)] cursor-not-allowed"
                       )}
                     >
                       <ArrowUp className="w-5 h-5" />
@@ -479,8 +479,8 @@ const ImageViewDialog = ({ imageUrl, onClose }) => {
         >
           <img src={imageUrl} alt="Full preview" className="w-full max-h-[80vh] object-contain" />
           <div className="absolute top-4 right-4 flex gap-2">
-             <button onClick={onClose} className="p-2 bg-black/50 rounded-full hover:bg-black/70 transition-colors border border-white/10">
-               <X className="w-5 h-5 text-white" />
+             <button onClick={onClose} className="p-2 bg-[var(--bg-overlay)] rounded-full hover:bg-black/70 transition-colors border border-[var(--border-hover)]">
+               <X className="w-5 h-5 text-header" />
              </button>
           </div>
         </motion.div>

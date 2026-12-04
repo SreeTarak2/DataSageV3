@@ -17,6 +17,22 @@ class Settings:
     MONGODB_URL: str = os.getenv("MONGODB_URL", "mongodb://localhost:27017")
     DATABASE_NAME: str = os.getenv("DATABASE_NAME", "signal_ai")
 
+    # -------------------------------------------------------------------------
+    # Runtime Environment
+    # -------------------------------------------------------------------------
+    # "development" | "staging" | "production". Set ENVIRONMENT=production in
+    # deployed environments; it also disables every anonymous-identity bypass.
+    ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development")
+    DEBUG: bool = os.getenv("DEBUG", "false").lower() == "true"
+
+    # Explicit opt-in for the anonymous development identity on the chat
+    # WebSocket. Without this flag the socket handshake requires a valid token.
+    # It can never take effect when ENVIRONMENT=production.
+    WS_DEV_AUTH_BYPASS: bool = (
+        os.getenv("WS_DEV_AUTH_BYPASS", "false").lower() == "true"
+    )
+    DEV_USER_ID: str = os.getenv("DEV_USER_ID", "default_user")
+
     # JWT Configuration
     SECRET_KEY: str = os.getenv("SECRET_KEY", "")
     ALGORITHM: str = os.getenv("ALGORITHM", "HS256")
@@ -499,9 +515,13 @@ class Settings:
     COOKIE_SAMESITE: str = os.getenv("COOKIE_SAMESITE", "lax")
     # Cookie path — restrict to API prefix. Root is safe for most SPAs.
     COOKIE_PATH: str = os.getenv("COOKIE_PATH", "/")
-    # Master toggle for CSRF protection. Default OFF until Phase 2 frontend is deployed
-    # (which adds X-CSRF-Protection: 1 header to all state-changing requests).
-    CSRF_ENABLED: bool = os.getenv("CSRF_ENABLED", "false").lower() == "true"
+    # Master toggle for CSRF protection. The frontend already sends
+    # X-CSRF-Protection: 1 on all state-changing requests, so production turns
+    # this ON automatically; local development stays off unless overridden.
+    CSRF_ENABLED: bool = os.getenv(
+        "CSRF_ENABLED",
+        "true" if os.getenv("ENVIRONMENT", "development") == "production" else "false",
+    ).lower() == "true"
 
     # -------------------------------------------------------------------------
     # CORS Configuration
@@ -536,6 +556,21 @@ class Settings:
         "anthropic": ["claude-sonnet-4", "claude-haiku-3.5", "claude-opus-5", "claude-fable-5"],
         "deepseek": ["deepseek-chat", "deepseek-reasoner", "deepseek-v4-flash", "deepseek-v4-pro"],
         "google": ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"],
+        "mistral": [
+            "mistral-large-latest",
+            "mistral-medium-latest",
+            "mistral-small-latest",
+            "codestral-latest",
+            "open-mistral-nemo",
+        ],
+        "glm": [
+            "glm-5.3",
+            "glm-5.3-flash",
+            "glm-5.4",
+            "glm-5.2",
+            "glm-4.7",
+            "glm-4.6",
+        ],
     }
 
     # -------------------------------------------------------------------------
@@ -619,20 +654,52 @@ class Settings:
                 "claude-haiku-3.5",
                 "gemini-2.5-flash-lite",
                 "deepseek-chat",
+                "mistral-small-latest",
+                "glm-5.3-flash",
             ],
-            "fallback": ["gpt-4o", "claude-sonnet-4", "gemini-2.5-flash", "deepseek-v4-flash"],
+            "fallback": [
+                "gpt-4o",
+                "claude-sonnet-4",
+                "gemini-2.5-flash",
+                "deepseek-v4-flash",
+                "mistral-large-latest",
+                "glm-5.3",
+            ],
         },
         "analysis": {
-            "priority": ["o3-mini", "deepseek-reasoner", "claude-sonnet-4", "gemini-2.5-pro"],
-            "fallback": ["gpt-4o", "deepseek-v4-pro", "claude-opus-5", "gemini-2.5-flash"],
+            "priority": [
+                "o3-mini",
+                "deepseek-reasoner",
+                "claude-sonnet-4",
+                "gemini-2.5-pro",
+                "mistral-large-latest",
+                "glm-5.3",
+            ],
+            "fallback": [
+                "gpt-4o",
+                "deepseek-v4-pro",
+                "claude-opus-5",
+                "gemini-2.5-flash",
+                "mistral-medium-latest",
+                "glm-5.3-flash",
+            ],
         },
         "narrative": {
-            "priority": ["gpt-4o", "claude-sonnet-4", "gemini-2.5-flash", "deepseek-v4-flash"],
+            "priority": [
+                "gpt-4o",
+                "claude-sonnet-4",
+                "gemini-2.5-flash",
+                "deepseek-v4-flash",
+                "mistral-large-latest",
+                "glm-5.3",
+            ],
             "fallback": [
                 "gpt-4o-mini",
                 "claude-haiku-3.5",
                 "gemini-2.5-flash-lite",
                 "deepseek-chat",
+                "mistral-small-latest",
+                "glm-5.3-flash",
             ],
         },
         "structured": {
@@ -641,8 +708,17 @@ class Settings:
                 "deepseek-v4-flash",
                 "claude-haiku-3.5",
                 "gemini-2.5-flash-lite",
+                "mistral-small-latest",
+                "glm-5.3-flash",
             ],
-            "fallback": ["gpt-4o", "deepseek-chat", "claude-sonnet-4", "gemini-2.5-flash"],
+            "fallback": [
+                "gpt-4o",
+                "deepseek-chat",
+                "claude-sonnet-4",
+                "gemini-2.5-flash",
+                "mistral-large-latest",
+                "glm-5.3",
+            ],
         },
         "simple": {
             "priority": [
@@ -650,8 +726,17 @@ class Settings:
                 "claude-haiku-3.5",
                 "gemini-2.5-flash-lite",
                 "deepseek-chat",
+                "mistral-small-latest",
+                "glm-5.3-flash",
             ],
-            "fallback": ["gpt-4o", "claude-sonnet-4", "gemini-2.5-flash", "deepseek-v4-flash"],
+            "fallback": [
+                "gpt-4o",
+                "claude-sonnet-4",
+                "gemini-2.5-flash",
+                "deepseek-v4-flash",
+                "mistral-large-latest",
+                "glm-5.3",
+            ],
         },
     }
 

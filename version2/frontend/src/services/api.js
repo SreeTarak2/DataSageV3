@@ -146,6 +146,11 @@ export const datasetAPI = {
   // Get specific dataset
   getDataset: (id) => api.get(`/datasets/${id}`),
 
+  // Suggested questions generated from dataset intelligence (empty-chat chips).
+  // use_llm=false keeps it deterministic and free (template-filled from schema).
+  getPredictiveQuestions: (id, { max_questions = 8, use_llm = false } = {}) =>
+    api.get(`/datasets/${id}/predictive-questions`, { params: { max_questions, use_llm } }),
+
   // Upload new dataset (onProgress optional — real upload % via axios onUploadProgress)
   uploadDataset: (formData, onProgress) => api.post('/datasets/upload', formData, {
     headers: {
@@ -216,10 +221,11 @@ export const datasetAPI = {
   // refresh=true forces regeneration even when cached.
   // persona (explorer|ceo|analyst|marketing|ops) re-generates the KPI
   // selection for that audience (regenerates server-side).
-  getKpis: (id, refresh = false, persona = null) => {
+  getKpis: (id, refresh = false, persona = null, filters = null) => {
     const params = new URLSearchParams();
     if (refresh) params.set('refresh', 'true');
     if (persona) params.set('persona', persona);
+    if (filters) params.set('filters', filters);
     const qs = params.toString();
     return api.get(`/datasets/${id}/kpis${qs ? `?${qs}` : ''}`);
   },
@@ -280,10 +286,14 @@ export const databaseAPI = {
 // AI API calls
 export const aiAPI = {
   // Process chat message
-  processChat: (datasetId, message, conversationId = null) =>
+  processChat: (datasetId, message, conversationId = null, options = {}) =>
     api.post(`/datasets/${datasetId}/chat`, {
       message,
-      conversation_id: conversationId
+      conversation_id: conversationId,
+      ...(options.mode ? { mode: options.mode } : {}),
+      ...(options.provider ? { provider: options.provider } : {}),
+      ...(options.model ? { model: options.model } : {}),
+      ...(options.reasoningEffort ? { reasoning_effort: options.reasoningEffort } : {}),
     }),
 
   // Generate AI dashboard (legacy)
@@ -370,6 +380,17 @@ export const chatAPI = {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
   },
+
+  // Share links (public read-only views)
+  createShare: (conversationId) => api.post(`/conversations/${conversationId}/share`),
+  revokeShare: (conversationId) => api.delete(`/conversations/${conversationId}/share`),
+  shareMessage: (conversationId, messageId) =>
+    api.post(`/conversations/${conversationId}/messages/${messageId}/share`),
+};
+
+// Public share resolution — works without login
+export const shareAPI = {
+  getShared: (token) => api.get(`/share/${token}`),
 };
 
 // Chart Insights API calls
@@ -709,6 +730,16 @@ export const dashboardAPI = {
   // Get dashboard insights
   getDashboardInsights: (datasetId) => api.get(`/dashboard/${datasetId}/insights`),
 
+  // Get Pearson correlation matrix + strongest variable pairs for the
+  // current cross-filter context (filters = JSON array of {field, value}).
+  getCorrelation: (datasetId, maxColumns = 12, filters = null) =>
+    api.get(`/dashboard/${datasetId}/analytics/correlation`, {
+      params: {
+        max_columns: maxColumns,
+        ...(filters ? { filters } : {}),
+      },
+    }),
+
   // ── Layout Snapshots ──
   listSnapshots: (datasetId) => api.get(`/datasets/${datasetId}/layout-snapshots/`),
   createSnapshot: (datasetId, name, layout = {}, isAuto = false) =>
@@ -876,6 +907,9 @@ export const workspaceAPI = {
 // BYOK API Key Management
 // ──────────────────────────────────────────────
 export const keysAPI = {
+  // Read supported providers from the backend's provider registry
+  listProviders: () => api.get('/v1/keys/providers'),
+
   // Discover models for a key (test + list models, no save)
   discoverModels: (provider, apiKey) =>
     api.post('/v1/keys/discover', { provider, api_key: apiKey }),
@@ -897,6 +931,15 @@ export const keysAPI = {
 
   // Re-validate an existing stored key
   validateKey: (keyId) => api.post(`/v1/keys/${keyId}/validate`),
+};
+
+// ──────────────────────────────────────────────
+// LLM Usage Analytics
+// ──────────────────────────────────────────────
+export const usageAPI = {
+  // Daily series, totals, model breakdown, and budget status
+  getSummary: (days = 30, provider = null) =>
+    api.get('/v1/usage/summary', { params: { days, ...(provider ? { provider } : {}) } }),
 };
 
 // ──────────────────────────────────────────────

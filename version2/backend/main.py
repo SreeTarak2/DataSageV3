@@ -449,6 +449,8 @@ from api.datasets import layout_snapshots_router
 from api.insights import insights_router
 from api.preferences import preferences_router
 from api.api_keys.routes import router as api_keys_router
+from api.usage.routes import router as usage_router
+from api.debug.routes import router as debug_router
 from api.privacy import privacy_router
 from api.reports import reports_router
 from api.workspace import workspace_router
@@ -456,6 +458,7 @@ from api.projects import projects_router
 from api.semantic import semantic_router
 from api.predictive_questions import predictive_questions_router
 from api.assumptions import assumptions_router
+from api.share import share_router
 from api.v2.query_routes import router as query_v2_router
 from api.dlt.routes import router as dlt_router
 
@@ -505,6 +508,9 @@ app.include_router(preferences_router, prefix="/api/preferences", tags=["7.12 Le
 
 app.include_router(api_keys_router, tags=["8. BYOK API Keys"])
 
+app.include_router(usage_router, tags=["8.5 Usage Analytics"])
+app.include_router(debug_router, tags=["8.6 Debug & Metrics"])
+
 app.include_router(privacy_router, prefix="/api/privacy", tags=["8. Privacy & Data Protection"])
 
 app.include_router(semantic_router, prefix="/api/v2", tags=["9. Semantic Layer (Governed Metrics)"])
@@ -512,8 +518,11 @@ app.include_router(semantic_router, prefix="/api/v2", tags=["9. Semantic Layer (
 # Predictive Questions — auto-generated business questions from dataset intelligence
 app.include_router(predictive_questions_router, prefix="/api", tags=["9.5 Predictive Questions"])
 
+# Share Links — public read-only links for conversations and single charts
+app.include_router(share_router, prefix="/api", tags=["10. Share Links"])
+
 # Ontology Assumptions — Act-then-Validate state machine (hierarchies/relationships)
-app.include_router(assumptions_router, tags=["9.6 Ontology Assumptions"])
+app.include_router(assumptions_router, prefix="/api", tags=["9.6 Ontology Assumptions"])
 
 # Async Query Execution
 app.include_router(

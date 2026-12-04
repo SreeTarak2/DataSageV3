@@ -21,7 +21,7 @@ from typing import Optional, Dict, Any
 # Base Config
 # ---------------------------------------------------
 class _Config:
-    orm_mode = True
+    from_attributes = True
     extra = "forbid"
     use_enum_values = True
 

@@ -1,15 +1,13 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import {
-  ChevronRight, Database, ChevronDown, FolderPlus, FolderKanban, Search,
-  Moon, Sun, Check, LogOut, Settings, User,
-  Command, Activity, Clock, Sparkles, RefreshCw, Loader2
+  Database, ChevronDown, FolderPlus, FolderKanban,
+  Moon, Sun, Check, Activity, RefreshCw, Loader2
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import CreateProjectModal from '../features/projects/CreateProjectModal';
 import ProcessingIndicator from '../features/datasets/ProcessingIndicator';
 import NotificationBell from '../features/notifications/NotificationBell';
-import { useAuth } from '../../store/authStore';
 import useProjectStore from '../../store/projectStore';
 import { useTheme } from '../../store/themeStore';
 import useDashboardActionStore from '../../store/dashboardActionStore';
@@ -19,7 +17,12 @@ import { cn } from '../../lib/utils';
 /* ─── Route → breadcrumb label map ─── */
 const ROUTE_LABELS = {
   app: null,
-  dashboard: 'Dashboard',
+  dashboard: 'Home',
+  projects: 'Projects',
+  playground: 'Playground',
+  sql: 'SQL Editor',
+  connectors: 'Data Connectors',
+  briefing: 'Data Briefing',
   workspace: 'Assets',
   datasets: 'Assets',
   chat: 'AI Chat',
@@ -36,8 +39,16 @@ const Breadcrumbs = () => {
     const result = [];
     let pathAccum = '';
 
-    for (const seg of segments) {
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      const prevSeg = i > 0 ? segments[i - 1] : null;
       pathAccum += `/${seg}`;
+
+      // Skip raw project IDs (ProjectIndicator right beside Breadcrumbs shows the project name)
+      if (prevSeg === 'projects') continue;
+      // Skip raw dataset IDs in /app/datasets/:id/briefing
+      if (prevSeg === 'datasets' && /^[a-f0-9-]{8,}$/i.test(seg)) continue;
+
       let label = ROUTE_LABELS[seg];
       if (label === null) continue;
       if (!label) {
@@ -54,7 +65,6 @@ const Breadcrumbs = () => {
     <nav aria-label="Breadcrumb" className="flex items-center gap-3 text-[13px] min-w-0">
       {crumbs.map((crumb, idx) => {
         const isLast = idx === crumbs.length - 1;
-        const isInsights = crumb.label === 'Insights' || crumb.segment === 'insights';
 
         return (
           <React.Fragment key={crumb.path}>
@@ -122,9 +132,9 @@ const ProjectIndicator = ({ project, onClick, isOpen }) => {
     >
       <div
         className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 shadow-sm"
-        style={{ backgroundColor: 'var(--accent-orange-light)' }}
+        style={{ backgroundColor: 'var(--accent-primary-light)' }}
       >
-        <FolderKanban className="w-3.5 h-3.5" style={{ color: 'var(--accent-purple)' }} />
+        <FolderKanban className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
       </div>
       <span
         className="font-semibold truncate max-w-[160px] hidden sm:inline"
@@ -172,18 +182,18 @@ const ProjectDropdown = ({ projects, selectedId, onSelect, onNewProject }) => {
       >
         <div className="px-3 pt-3 pb-2">
           <div
-            className="text-[10px] uppercase tracking-[0.08em] font-medium mb-2"
-            style={{ color: 'var(--text-muted)' }}
+            className="text-[10px] uppercase tracking-[0.08em] font-semibold mb-1.5"
+            style={{ color: 'var(--text-secondary)' }}
           >
             Projects
           </div>
         </div>
 
-        <div className="max-h-56 overflow-y-auto px-1.5 pb-1.5">
+        <div className="max-h-56 overflow-y-auto px-1.5 pb-1.5 space-y-0.5">
           {projects.length === 0 ? (
             <div className="px-3 py-6 text-center">
-              <FolderKanban className="w-5 h-5 mx-auto mb-2" style={{ color: 'var(--text-muted)', opacity: 0.5 }} />
-              <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>No projects yet</p>
+              <FolderKanban className="w-5 h-5 mx-auto mb-2" style={{ color: 'var(--text-muted)', opacity: 0.6 }} />
+              <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>No projects yet</p>
             </div>
           ) : (
             projects.map((project) => {
@@ -192,19 +202,22 @@ const ProjectDropdown = ({ projects, selectedId, onSelect, onNewProject }) => {
                 <button
                   key={project.id}
                   onClick={() => onSelect(project)}
-                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-all duration-100"
+                  className={cn(
+                    "w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-all duration-100",
+                    !isSelected && "hover:bg-[var(--bg-secondary)]"
+                  )}
                   style={{
-                    color: isSelected ? 'var(--text-header)' : 'var(--text-secondary)',
-                    backgroundColor: isSelected ? 'var(--accent-primary-light)' : 'transparent',
+                    color: isSelected ? 'var(--text-header)' : 'var(--text-primary)',
+                    backgroundColor: isSelected ? 'var(--accent-primary-light)' : undefined,
                   }}
                 >
                   <div
                     className="w-6 h-6 rounded flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: isSelected ? 'var(--accent-primary-light)' : 'var(--bg-elevated)' }}
+                    style={{ backgroundColor: isSelected ? 'var(--accent-primary-light)' : 'var(--bg-secondary)' }}
                   >
                     <FolderKanban
                       className="w-3 h-3"
-                      style={{ color: isSelected ? 'var(--accent-primary)' : 'var(--text-muted)' }}
+                      style={{ color: isSelected ? 'var(--accent-primary)' : 'var(--text-secondary)' }}
                     />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -213,7 +226,7 @@ const ProjectDropdown = ({ projects, selectedId, onSelect, onNewProject }) => {
                     </div>
                     <div
                       className="flex items-center gap-2 text-[11px] font-mono tabular-nums"
-                      style={{ color: 'var(--text-muted)' }}
+                      style={{ color: 'var(--text-secondary)' }}
                     >
                       <span>{project.source_count || 0} sources</span>
                       <span>·</span>
@@ -235,8 +248,8 @@ const ProjectDropdown = ({ projects, selectedId, onSelect, onNewProject }) => {
         >
           <button
             onClick={onNewProject}
-            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[13px] transition-all"
-            style={{ color: 'var(--accent-warning)' }}
+            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[13px] font-medium hover:bg-[var(--accent-primary-light)] transition-all"
+            style={{ color: 'var(--accent-primary)' }}
           >
             <FolderPlus className="w-3.5 h-3.5" />
             <span>New project</span>
@@ -269,7 +282,6 @@ const ThemeSwitcher = () => {
    HEADER — Main Component
    ═══════════════════════════════════════════ */
 const Header = () => {
-  const { user } = useAuth();
   const { canUploadDataset } = useWorkspacePermission();
   const { projects, current, fetchProjects } = useProjectStore();
   const [showProjectDropdown, setShowProjectDropdown] = useState(false);
@@ -281,8 +293,7 @@ const Header = () => {
   // Get insights refresh state from store (synced from Insights page)
   const { onInsightsRefresh, insightsLoading } = useDashboardActionStore();
 
-  // Check if on dashboard or insights page
-  const isDashboardPage = location.pathname.includes('/dashboard');
+  // Check if on insights page
   const isInsightsPage = location.pathname.includes('/insights');
 
   // Action button shows only on the insights page (refresh)
@@ -323,6 +334,10 @@ const Header = () => {
   };
 
   const isSettingsPage = location.pathname.includes('/settings');
+  // On a project page the project bar already shows the project name and
+  // dataset. Hide the duplicate project switcher so there is one dropdown,
+  // not two, in the same viewport.
+  const isProjectPage = /^\/app\/projects\/[^/]+/.test(location.pathname);
 
   return (
     <>
@@ -336,7 +351,7 @@ const Header = () => {
         <div className="flex items-center gap-3 px-4 min-w-0 flex-1">
           <Breadcrumbs />
 
-          {!isSettingsPage && (
+          {!isSettingsPage && !isProjectPage && (
             <>
               <div
                 className="w-0.5 h-3.5 rounded-full hidden sm:block shrink-0"
@@ -406,7 +421,7 @@ const Header = () => {
             </>
           )}
 
-          {canUploadDataset && (
+          {canUploadDataset && !isProjectPage && (
             <button
               onClick={() => setShowCreateProjectModal(true)}
               className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all"
@@ -421,7 +436,7 @@ const Header = () => {
             </button>
           )}
 
-          {canUploadDataset && (
+          {canUploadDataset && !isProjectPage && (
             <button
               onClick={() => setShowCreateProjectModal(true)}
               className="sm:hidden w-8 h-8 rounded-lg flex items-center justify-center transition-all"
@@ -434,7 +449,7 @@ const Header = () => {
 
           <div className="w-px h-4 mx-1" style={{ backgroundColor: 'var(--border)' }} />
 
-          {isDashboardPage && <ProcessingIndicator />}
+          <ProcessingIndicator />
           <NotificationBell />
           <ThemeSwitcher />
         </div>

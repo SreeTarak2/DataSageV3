@@ -254,6 +254,15 @@ async def create_indexes():
         )
 
         # ============================================================
+        # Shares Collection (public share links)
+        # ============================================================
+        await db.database.shares.create_index("token", unique=True, name="idx_share_token")
+        await db.database.shares.create_index(
+            [("user_id", 1), ("conversation_id", 1), ("scope", 1)],
+            name="idx_share_owner_conv_scope",
+        )
+
+        # ============================================================
         # KPI Configs Collection (Financial Services)
         # ============================================================
         await db.database.kpi_configs.create_index(

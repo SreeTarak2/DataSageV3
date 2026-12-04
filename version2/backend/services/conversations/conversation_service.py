@@ -16,6 +16,7 @@ services/conversations/conversation_service.py
 from typing import Optional, List, Dict, Any, Tuple
 from datetime import datetime, timezone
 from bson import ObjectId
+import json
 import logging
 
 from db.database import get_database
@@ -446,23 +447,80 @@ async def save_conversation(conv_id: ObjectId, messages: List[Dict]) -> None:
 # -----------------------------------------------------------
 
 
+def _preview_text(content: Any, limit: int = 200) -> str:
+    """Flatten a message body to a short plain-text preview for list views."""
+    if content is None:
+        return ""
+    if isinstance(content, dict):
+        content = (
+            content.get("response_text")
+            or content.get("response")
+            or content.get("message")
+            or ""
+        )
+    text = str(content)
+    if text.lstrip().startswith("{"):
+        try:
+            parsed = json.loads(text)
+            text = str(
+                parsed.get("response_text")
+                or parsed.get("response")
+                or parsed.get("message")
+                or text
+            )
+        except Exception:
+            pass
+    return text.strip()[:limit]
+
+
 async def get_user_conversations(user_id: str) -> List[Dict]:
     """
     Fetches all conversations for a user, sorted by newest first.
+    Slim list view: message bodies are NOT returned (they load on open via
+    get_conversation) — only counts and first/last previews for the sidebar.
     Adds stringified _id and dataset name.
     """
     db = get_database()
     conversations = []
 
     try:
-        conv_list = (
-            await db.conversations.find({"user_id": user_id})
-            .sort("created_at", -1)
-            .to_list(length=200)
-        )
+        pipeline = [
+            {"$match": {"user_id": user_id}},
+            {"$sort": {"created_at": -1}},
+            {"$limit": 200},
+            {
+                "$addFields": {
+                    "message_count": {"$size": {"$ifNull": ["$messages", []]}},
+                    "first_user_raw": {
+                        "$arrayElemAt": [
+                            {
+                                "$filter": {
+                                    "input": {"$ifNull": ["$messages", []]},
+                                    "as": "m",
+                                    "cond": {"$eq": ["$$m.role", "user"]},
+                                }
+                            },
+                            0,
+                        ]
+                    },
+                    "last_raw": {"$arrayElemAt": [{"$ifNull": ["$messages", []]}, -1]},
+                }
+            },
+            {
+                "$project": {
+                    "messages": 0,
+                    "message_count": 1,
+                    "first_user_message": "$first_user_raw.content",
+                    "last_message": "$last_raw.content",
+                }
+            },
+        ]
+        conv_list = await db.conversations.aggregate(pipeline).to_list(length=200)
 
         for conv in conv_list:
             conv["_id"] = str(conv["_id"])
+            conv["first_user_message"] = _preview_text(conv.get("first_user_message"))
+            conv["last_message"] = _preview_text(conv.get("last_message"))
 
             # Fetch dataset name (workspace-scoped read)
             try:

@@ -64,6 +64,7 @@ export const useWebSocket = ({
     onStatus,
     onCleaningRedirect,
     onThinkingStep,
+    onShowWork,
     onRenderIntent,
     onBeliefSaved,
     onCancelAck,
@@ -263,12 +264,17 @@ export const useWebSocket = ({
                                     onThinkingStep?.({
                                         label: data.chunk.label,
                                         step: data.chunk.step,
+                                        ts: data.chunk.ts,
+                                        elapsed_ms: data.chunk.elapsed_ms,
                                         detail: data.chunk.detail,
                                         source: data.chunk.source,
                                         evidence: data.chunk.evidence,
                                         phase: data.chunk.phase,
                                         confidence: data.chunk.confidence,
                                     });
+                                    break;
+                                case 'show_work':
+                                    onShowWork?.(data.chunk.show_work ?? data.chunk.showWork ?? null, clientMessageId);
                                     break;
                                 case 'render_intent':
                                     onRenderIntent?.({
@@ -305,6 +311,7 @@ export const useWebSocket = ({
                                         sql_fallback: data.chunk.sql_fallback ?? false,
                                         column_corrections: data.chunk.column_corrections ?? {},
                                         render_intent: data.chunk.render_intent ?? null,
+                                        showWork: data.chunk.show_work ?? data.chunk.showWork ?? null,
                                         clientMessageId
                                     });
                                     pendingMessagesRef.current.delete(clientMessageId);
@@ -349,6 +356,7 @@ export const useWebSocket = ({
                             sql_fallback: sqlFallback,
                             column_corrections: columnCorrections,
                             render_intent: data.render_intent ?? null,
+                            showWork: data.show_work ?? data.showWork ?? null,
                             clientMessageId
                         });
                         pendingMessagesRef.current.delete(clientMessageId);
@@ -372,6 +380,7 @@ export const useWebSocket = ({
                             rate_limit_remaining: rateLimitRemaining,
                             sql_fallback: sqlFallback,
                             column_corrections: columnCorrections,
+                            showWork: data.show_work ?? data.showWork ?? null,
                             clientMessageId
                         });
                         pendingMessagesRef.current.delete(clientMessageId);
@@ -381,12 +390,17 @@ export const useWebSocket = ({
                         onThinkingStep?.({
                             label: data.label,
                             step: data.step,
+                            ts: data.ts,
+                            elapsed_ms: data.elapsed_ms,
                             detail: data.detail,
                             source: data.source,
                             evidence: data.evidence,
                             phase: data.phase,
                             confidence: data.confidence,
                         });
+                        break;
+                    case 'show_work':
+                        onShowWork?.(data.show_work ?? data.showWork ?? null, clientMessageId);
                         break;
 
                     case 'error':
@@ -523,7 +537,7 @@ export const useWebSocket = ({
     onDone,
     onError,
     onStatus,
-    onCleaningRedirect, onChartError, onThinkingStep, onRenderIntent, onBeliefSaved, onCancelAck, onNotification, onProcessingUpdate, onSessionRevoked]);
+    onCleaningRedirect, onChartError, onThinkingStep, onShowWork, onRenderIntent, onBeliefSaved, onCancelAck, onNotification, onProcessingUpdate, onSessionRevoked]);
 
     const disconnect = useCallback(() => {
         reconnectAttemptsRef.current = 0;
@@ -537,7 +551,10 @@ export const useWebSocket = ({
         conversationId = null,
         streaming = true,
         mode = 'analyst',
-        archetype = 'explorer'
+        archetype = 'explorer',
+        provider = null,
+        model = null,
+        reasoningEffort = null,
     }) => {
         if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
             console.warn('WebSocket not connected, message will be sent via HTTP REST');
@@ -555,7 +572,10 @@ export const useWebSocket = ({
                 conversationId: isBackendConversationId(conversationId) ? conversationId : null,
                 streaming,
                 mode,
-                archetype
+                archetype,
+                ...(provider ? { provider } : {}),
+                ...(model ? { model } : {}),
+                ...(reasoningEffort ? { reasoningEffort } : {}),
             }
         };
 

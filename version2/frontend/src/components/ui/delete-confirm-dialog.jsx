@@ -29,20 +29,20 @@ export function DeleteConfirmDialog({
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent
-                className="sm:max-w-md border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl"
+                className="sm:max-w-md border-border bg-primary text-header shadow-2xl"
                 showCloseButton={false}
             >
                 <DialogHeader className="space-y-4">
                     <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-500/10 ring-1 ring-red-500/20">
                         <AlertTriangle className="h-7 w-7 text-red-500" />
                     </div>
-                    <DialogTitle className="text-center text-xl font-semibold text-zinc-100">
+                    <DialogTitle className="text-center text-xl font-semibold text-header">
                         {title}
                     </DialogTitle>
-                    <DialogDescription className="text-center text-zinc-400">
+                    <DialogDescription className="text-center text-secondary">
                         {description}
                         {itemName && (
-                            <span className="mt-2 block text-sm font-medium text-zinc-300">
+                            <span className="mt-2 block text-sm font-medium text-primary">
                                 "{itemName}"
                             </span>
                         )}
@@ -53,13 +53,13 @@ export function DeleteConfirmDialog({
                     <Button
                         variant="outline"
                         onClick={() => onOpenChange(false)}
-                        className="w-full border-zinc-700 bg-transparent text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100 sm:w-auto"
+                        className="w-full border-[var(--border-hover)] bg-transparent text-primary hover:bg-active hover:text-header sm:w-auto"
                     >
                         Cancel
                     </Button>
                     <Button
                         onClick={handleConfirm}
-                        className="w-full bg-red-600 text-white hover:bg-red-700 focus:ring-red-500 sm:w-auto"
+                        className="w-full bg-destructive text-header hover:bg-destructive focus:ring-red-500 sm:w-auto"
                     >
                         <Trash2 className="mr-2 h-4 w-4" />
                         Delete

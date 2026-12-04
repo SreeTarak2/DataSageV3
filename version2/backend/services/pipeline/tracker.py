@@ -23,6 +23,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Dict
 
+from db.tenant_guard import tenant_scope_query
 from services.notifications.hub import notification_hub
 
 logger = logging.getLogger(__name__)
@@ -146,7 +147,9 @@ class PipelineTracker:
         progress_pct = self._progress_map.get(name, 50)
         try:
             self.db.uploads.update_one(
-                {"_id": self.dataset_id},
+                tenant_scope_query(
+                    "uploads", {"_id": self.dataset_id}, self.workspace_id, self.user_id
+                ),
                 {
                     "$set": {
                         "processing_status": name,
@@ -192,17 +195,24 @@ class PipelineTracker:
             # Keep only the most recent 50 stages per dataset to prevent
             # unbounded growth from repeated reprocessing.
             older_id = self.db.pipeline_stages.find_one(
-                {"dataset_id": self.dataset_id},
+                tenant_scope_query(
+                    "pipeline_stages",
+                    {"dataset_id": self.dataset_id},
+                    self.workspace_id,
+                    self.user_id,
+                ),
                 sort=[("_id", -1)],
                 projection={"_id": 1},
                 skip=50,
             )
             if older_id:
                 self.db.pipeline_stages.delete_many(
-                    {
-                        "dataset_id": self.dataset_id,
-                        "_id": {"$lt": older_id["_id"]},
-                    }
+                    tenant_scope_query(
+                        "pipeline_stages",
+                        {"dataset_id": self.dataset_id, "_id": {"$lt": older_id["_id"]}},
+                        self.workspace_id,
+                        self.user_id,
+                    )
                 )
         except Exception as exc:
             logger.warning(

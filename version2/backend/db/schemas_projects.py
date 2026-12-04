@@ -190,9 +190,15 @@ class ProjectCellUpdate(BaseModel):
 
 
 class NextQuestionRequest(BaseModel):
-    """Optional grounding: findings already in the project are used automatically."""
+    """Optional grounding: findings already in the project are used automatically.
+
+    auto_run: when True, the derived next question is executed immediately
+    through the chat pipeline (proto-L3 orchestration under human supervision)
+    and the answer is stored as a journey cell for review.
+    """
 
     problem_statement: Optional[str] = Field(None, max_length=8000)
+    auto_run: bool = False
 
     class Config(_Config):
         pass
@@ -213,6 +219,7 @@ class NextQuestionResponse(BaseModel):
     next_question: NextQuestion
     decomposition: List[Dict[str, Any]] = Field(default_factory=list)
     answered_count: int = 0
+    auto_answer: Optional[str] = None  # present when auto_run executed the question
 
     class Config(_Config):
         pass

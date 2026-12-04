@@ -66,11 +66,43 @@ _METADATA_VOCAB: frozenset = frozenset({
     "header", "headers", "available data", "what columns",
     "column name", "column names", "what fields", "list of columns",
     "list columns", "what can i ask", "what can you tell",
+    "how many rows", "how many records", "how many entries", "row count",
+    "number of rows", "how big is", "dataset size", "size of the dataset",
 })
 
 
+# Canonical data vocabulary — shared by the off-topic guard and the scope
+# guard. prompts/guards.py is the single source of truth; other modules
+# (e.g. services/ai/query_rewrite.py) import from here.
+_DATA_TERMS: frozenset = frozenset({
+    "show", "compare", "analyze", "analyse", "trend", "chart", "graph", "plot",
+    "revenue", "sales", "profit", "growth", "decline",
+    "top", "bottom", "average", "total", "sum", "count", "mean", "median",
+    "highest", "lowest", "most", "least", "best", "worst",
+    "metric", "metrics", "kpi", "kpis", "insight", "insights",
+    "breakdown", "distribution", "over time", "by month",
+    "by region", "by category", "filter", "segment",
+    "forecast", "predict", "pattern", "anomaly",
+    # short data questions ("any nulls?", "how many rows?")
+    "data", "dataset", "column", "columns", "field", "fields", "schema",
+    "row", "rows", "null", "nulls", "missing", "values", "unique",
+    "duplicate", "duplicates",
+})
+
+
+def _has_data_term(query_lower: str) -> bool:
+    return any(term in query_lower for term in _DATA_TERMS)
+
+
 def _is_off_topic(query_lower: str) -> bool:
-    """Check if query is off-topic using word-boundary regex matching."""
+    """Check if query is off-topic using word-boundary regex matching.
+
+    Queries mentioning any data term are never off-topic, even if they
+    contain a pattern like "who is" ("who is our top customer by revenue?"
+    is a data question, not small talk).
+    """
+    if _has_data_term(query_lower):
+        return False
     if len(query_lower.strip()) < 5:
         return True
     return any(p.search(query_lower) for p in _OFF_TOPIC_PATTERNS)
@@ -96,16 +128,20 @@ def check_off_topic(query: str) -> GuardResult:
     """
     query_lower = query.strip().lower()
 
+    # A query that mentions data is never off-topic, even if it contains a
+    # conversational-looking phrase ("hello, show me revenue by month").
+    if _has_data_term(query_lower):
+        return GuardResult(should_redirect=False)
+
     # Check full-phrase conversational vocabulary first
     for phrase in _CONVERSATIONAL_VOCAB:
         if phrase in query_lower:
             return GuardResult(
                 should_redirect=True,
                 redirect_message=(
-                    "I'm a specialized data analytics assistant. I can help with trends, "
-                    "charts, forecasts, correlations, or insights from your dataset.\n\n"
-                    'Try asking: "Show top products by revenue" or '
-                    '"What is the sales trend over time?"'
+                    "I can only answer questions about the data you've uploaded here.\n\n"
+                    'Try asking about a specific column, trend, or chart, for example: '
+                    '"Show revenue by month as a line chart" or "What is the average order value?"'
                 ),
                 reason=f"Conversational phrase detected: '{phrase}'",
             )
@@ -115,10 +151,9 @@ def check_off_topic(query: str) -> GuardResult:
         return GuardResult(
             should_redirect=True,
             redirect_message=(
-                "I'm a specialized data analytics assistant. I can help with trends, "
-                "charts, forecasts, correlations, or insights from your dataset.\n\n"
-                'Try asking: "Show top products by revenue" or '
-                '"What is the sales trend over time?"'
+                "I can only answer questions about the data you've uploaded here.\n\n"
+                'Try asking about a specific column, trend, or chart, for example: '
+                '"Show revenue by month as a line chart" or "What is the average order value?"'
             ),
             reason="Off-topic pattern detected",
         )
@@ -136,18 +171,7 @@ def check_scope(query: str, dataset_id: str, column_names: Optional[list] = None
     """
     query_lower = query.lower().strip()
 
-    data_terms = {
-        "show", "compare", "analyze", "trend", "chart", "graph",
-        "revenue", "sales", "profit", "growth", "decline",
-        "top", "bottom", "average", "total", "sum", "count",
-        "highest", "lowest", "most", "least", "best", "worst",
-        "metric", "metrics", "kpi", "kpis", "insight", "insights",
-        "breakdown", "distribution", "over time", "by month",
-        "by region", "by category", "filter", "segment",
-        "forecast", "predict", "pattern", "anomaly",
-    }
-
-    if any(term in query_lower for term in data_terms):
+    if _has_data_term(query_lower):
         return GuardResult(should_redirect=False)
 
     if column_names:
