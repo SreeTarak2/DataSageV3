@@ -38,7 +38,7 @@ const HowItWorks = () => {
                     <motion.h2
                         initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 22 }}
                         whileInView={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.55, delay: 0.07, ease: [0.16, 1, 0.3, 1] }}
+                        transition={{ duration: 0.55, delay: 0.07, ease: [0.23, 1, 0.32, 1] }}
                         viewport={{ once: true, margin: '-60px' }}
                         className="section-title mb-6"
                     >
@@ -47,7 +47,7 @@ const HowItWorks = () => {
                     <motion.p
                         initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 22 }}
                         whileInView={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.55, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                        transition={{ duration: 0.55, delay: 0.14, ease: [0.23, 1, 0.32, 1] }}
                         viewport={{ once: true, margin: '-60px' }}
                         className="section-sub"
                     >
@@ -75,7 +75,7 @@ const HowItWorks = () => {
                                 key={step.numeral}
                                 initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 24 }}
                                 whileInView={{ opacity: 1, y: 0 }}
-                                transition={{ duration: 0.55, delay: prefersReducedMotion ? 0 : i * 0.12, ease: [0.16, 1, 0.3, 1] }}
+                                transition={{ duration: 0.55, delay: prefersReducedMotion ? 0 : i * 0.08, ease: [0.23, 1, 0.32, 1] }}
                                 viewport={{ once: true, margin: '-60px' }}
                                 className="relative z-10 rounded-3xl border border-white/[0.06] bg-[#121214] p-8 text-left hover:border-white/[0.12] hover:bg-[#151518] transition-colors"
                             >

@@ -226,6 +226,8 @@
 
 html {
   scroll-behavior: smooth;
+  /* Fixed floating nav (~64px + 16px offset) must not cover anchored sections */
+  scroll-padding-top: 104px;
 }
 
 body {

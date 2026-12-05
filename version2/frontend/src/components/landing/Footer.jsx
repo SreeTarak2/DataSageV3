@@ -18,8 +18,8 @@ export const Footer = () => {
                     initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 28 }}
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, margin: '-80px' }}
-                    transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-                    className="relative overflow-hidden rounded-[2rem] border border-white/[0.08] bg-[#121214] p-10 md:p-16 text-center"
+                    transition={{ duration: 0.7, ease: [0.23, 1, 0.32, 1] }}
+                    className="relative overflow-hidden rounded-3xl border border-white/[0.08] bg-[#121214] p-10 md:p-16 text-center"
                 >
                     <div
                         className="absolute inset-0 pointer-events-none"

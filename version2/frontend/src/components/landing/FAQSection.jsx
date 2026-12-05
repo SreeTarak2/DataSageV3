@@ -45,7 +45,7 @@ const FAQSection = () => {
                             initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 22 }}
                             whileInView={{ opacity: 1, y: 0 }}
                             viewport={{ once: true, margin: '-60px' }}
-                            transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                            transition={{ duration: 0.55, ease: [0.23, 1, 0.32, 1] }}
                             className="section-title mb-5"
                         >
                             Questions, answered.
@@ -54,7 +54,7 @@ const FAQSection = () => {
                             initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 22 }}
                             whileInView={{ opacity: 1, y: 0 }}
                             viewport={{ once: true, margin: '-60px' }}
-                            transition={{ duration: 0.55, delay: 0.07, ease: [0.16, 1, 0.3, 1] }}
+                            transition={{ duration: 0.55, delay: 0.07, ease: [0.23, 1, 0.32, 1] }}
                             className="section-sub"
                         >
                             Everything teams usually ask before connecting their data.
@@ -81,7 +81,7 @@ const FAQSection = () => {
                                         </span>
                                         <motion.span
                                             animate={{ rotate: isOpen ? 45 : 0 }}
-                                            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                                            transition={{ duration: 0.25, ease: [0.23, 1, 0.32, 1] }}
                                             className="w-8 h-8 rounded-full border flex items-center justify-center shrink-0 ml-4 transition-colors"
                                             style={{
                                                 borderColor: isOpen ? ACCENT : 'rgba(255,255,255,0.14)',
@@ -97,7 +97,7 @@ const FAQSection = () => {
                                                 initial={{ height: 0, opacity: 0 }}
                                                 animate={{ height: 'auto', opacity: 1 }}
                                                 exit={{ height: 0, opacity: 0 }}
-                                                transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+                                                transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1] }}
                                                 className="overflow-hidden"
                                             >
                                                 <p className="text-stone-400 pb-7 pr-10 leading-relaxed text-[15px]">{faq.answer}</p>

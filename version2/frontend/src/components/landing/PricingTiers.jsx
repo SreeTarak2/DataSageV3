@@ -15,8 +15,8 @@ const TierCard = ({ tier, index }) => {
       initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 24 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: '-60px' }}
-      transition={{ duration: 0.55, delay: prefersReducedMotion ? 0 : index * 0.09, ease: [0.16, 1, 0.3, 1] }}
-      className={`relative rounded-[1.75rem] p-8 md:p-9 flex flex-col text-left ${
+      transition={{ duration: 0.55, delay: prefersReducedMotion ? 0 : index * 0.09, ease: [0.23, 1, 0.32, 1] }}
+      className={`relative rounded-3xl p-8 md:p-9 flex flex-col text-left ${
         featured ? 'md:-translate-y-3' : ''
       }`}
       style={

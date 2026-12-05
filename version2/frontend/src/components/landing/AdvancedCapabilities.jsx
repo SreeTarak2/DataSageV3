@@ -14,7 +14,7 @@ const CapabilityRow = ({ icon: Icon, title, description, bullets, visual, revers
                 initial={{ opacity: 0, x: prefersReducedMotion ? 0 : reverse ? 36 : -36 }}
                 whileInView={{ opacity: 1, x: 0 }}
                 viewport={{ once: true, margin: '-100px' }}
-                transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
+                transition={{ duration: 0.65, ease: [0.23, 1, 0.32, 1] }}
                 className={reverse ? 'md:order-2' : ''}
             >
                 <div
@@ -40,7 +40,7 @@ const CapabilityRow = ({ icon: Icon, title, description, bullets, visual, revers
                 initial={{ opacity: 0, x: prefersReducedMotion ? 0 : reverse ? -36 : 36 }}
                 whileInView={{ opacity: 1, x: 0 }}
                 viewport={{ once: true, margin: '-100px' }}
-                transition={{ duration: 0.65, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+                transition={{ duration: 0.65, delay: 0.08, ease: [0.23, 1, 0.32, 1] }}
                 className={reverse ? 'md:order-1' : ''}
             >
                 {visual}
@@ -74,7 +74,7 @@ const AdvancedCapabilities = () => {
                         initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 22 }}
                         whileInView={{ opacity: 1, y: 0 }}
                         viewport={{ once: true, margin: '-60px' }}
-                        transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                        transition={{ duration: 0.55, ease: [0.23, 1, 0.32, 1] }}
                         className="section-title mb-6"
                     >
                         Beyond bar charts and generic answers.
@@ -83,7 +83,7 @@ const AdvancedCapabilities = () => {
                         initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 22 }}
                         whileInView={{ opacity: 1, y: 0 }}
                         viewport={{ once: true, margin: '-60px' }}
-                        transition={{ duration: 0.55, delay: 0.07, ease: [0.16, 1, 0.3, 1] }}
+                        transition={{ duration: 0.55, delay: 0.07, ease: [0.23, 1, 0.32, 1] }}
                         className="section-sub"
                     >
                         Signal doesn't just answer. It reasons about the shape of your data and shows its work.

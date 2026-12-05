@@ -13,7 +13,7 @@ const PricingSection = () => {
                         initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 22 }}
                         whileInView={{ opacity: 1, y: 0 }}
                         viewport={{ once: true, margin: '-60px' }}
-                        transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                        transition={{ duration: 0.55, ease: [0.23, 1, 0.32, 1] }}
                         className="section-title mb-6"
                     >
                         Free to start. Honest from day one.
@@ -22,7 +22,7 @@ const PricingSection = () => {
                         initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 22 }}
                         whileInView={{ opacity: 1, y: 0 }}
                         viewport={{ once: true, margin: '-60px' }}
-                        transition={{ duration: 0.55, delay: 0.07, ease: [0.16, 1, 0.3, 1] }}
+                        transition={{ duration: 0.55, delay: 0.07, ease: [0.23, 1, 0.32, 1] }}
                         className="section-sub mx-auto"
                     >
                         Start free today. Paid plans are in development. We'll tell you the price before we charge it.

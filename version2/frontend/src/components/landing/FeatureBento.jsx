@@ -17,7 +17,7 @@ const ACCENT_BORDER = 'rgba(249,115,22,0.26)';
 const reveal = (index, prefersReducedMotion) => ({
     initial: { opacity: 0, y: prefersReducedMotion ? 0 : 22 },
     whileInView: { opacity: 1, y: 0 },
-    transition: { duration: 0.55, delay: prefersReducedMotion ? 0 : index * 0.07, ease: [0.16, 1, 0.3, 1] },
+    transition: { duration: 0.55, delay: prefersReducedMotion ? 0 : index * 0.07, ease: [0.23, 1, 0.32, 1] },
     viewport: { once: true, margin: '-60px' },
 });
 

@@ -23,7 +23,7 @@ const containerVariants = {
     hidden: { opacity: 0 },
     visible: {
         opacity: 1,
-        transition: { staggerChildren: 0.09, ease: 'easeOut', duration: 0.4 }
+        transition: { staggerChildren: 0.07, ease: 'easeOut', duration: 0.4 }
     }
 };
 
@@ -32,7 +32,7 @@ const itemVariants = {
     visible: {
         opacity: 1,
         y: 0,
-        transition: { duration: 0.7, ease: [0.16, 1, 0.3, 1] }
+        transition: { duration: 0.7, ease: [0.23, 1, 0.32, 1] }
     }
 };
 
@@ -77,13 +77,13 @@ const HeroSection = () => {
                                 <span className="text-[12px] font-medium text-stone-300 group-hover:text-white transition-colors">
                                     Meet Signal: AI analytics that remembers your business
                                 </span>
-                                <ArrowRight className="w-3.5 h-3.5 text-stone-500 group-hover:text-white group-hover:translate-x-0.5 transition-all" />
+                                <ArrowRight className="w-3.5 h-3.5 text-stone-500 group-hover:text-white group-hover:translate-x-0.5 transition-[transform,color] duration-200" style={{ transitionTimingFunction: 'cubic-bezier(0.23,1,0.32,1)' }} />
                             </Link>
                         </motion.div>
 
                         <motion.h1
                             variants={itemVariants}
-                            className="font-display text-[44px] sm:text-6xl xl:text-[72px] font-bold tracking-[-0.035em] text-white mb-7 leading-[1.02] text-balance"
+                            className="type-hero mb-7"
                         >
                             Turn raw data into <span style={{ color: ACCENT }}>answers that remember.</span>
                         </motion.h1>
@@ -113,12 +113,12 @@ const HeroSection = () => {
                     <motion.div
                         initial={prefersReducedMotion ? false : { opacity: 0, y: 40, rotateX: 8 }}
                         animate={{ opacity: 1, y: 0, rotateX: 0 }}
-                        transition={{ duration: 1.1, delay: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                        transition={{ duration: 1.1, delay: 0.35, ease: [0.23, 1, 0.32, 1] }}
                         className="relative perspective-[1600px]"
                     >
                         <div className="bezel shadow-[0_50px_120px_-30px_rgba(0,0,0,0.9),0_0_90px_-20px_rgba(249,115,22,0.12)]">
                             <div className="bezel-core">
-                                <div className="flex flex-col h-[440px] md:h-[520px]">
+                                <div className="flex flex-col h-[400px] sm:h-[440px] md:h-[520px]">
                                     {/* Window chrome */}
                                     <div className="h-12 bg-[#161619] flex items-center justify-between px-5 border-b border-white/[0.05]">
                                         <div className="flex items-center gap-3">
@@ -195,7 +195,7 @@ const HeroSection = () => {
                                                             </span>
                                                         </div>
                                                         <div>
-                                                            <p className="text-xl font-bold text-white tracking-tight font-display">{card.value}</p>
+                                                            <p className="tnum text-xl font-bold text-white tracking-tight font-display">{card.value}</p>
                                                             <p className="text-[9px] text-stone-500 uppercase font-bold tracking-[0.12em]">{card.label}</p>
                                                         </div>
                                                     </div>
@@ -234,7 +234,7 @@ const HeroSection = () => {
                                                 <motion.div
                                                     initial={prefersReducedMotion ? false : { opacity: 0, x: 16 }}
                                                     animate={{ opacity: 1, x: 0 }}
-                                                    transition={{ delay: 2.2, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+                                                    transition={{ delay: 2.2, duration: 0.6, ease: [0.23, 1, 0.32, 1] }}
                                                     className="hidden sm:block absolute top-1/2 right-5 -translate-y-1/2 w-56 p-4 rounded-2xl z-20 text-left"
                                                     style={{ border: `1px solid ${ACCENT_BORDER}`, background: 'rgba(18,18,20,0.92)', backdropFilter: 'blur(8px)' }}
                                                 >

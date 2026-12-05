@@ -54,7 +54,7 @@ const InteractiveDemo = () => {
                         initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 22 }}
                         whileInView={{ opacity: 1, y: 0 }}
                         viewport={{ once: true, margin: '-60px' }}
-                        transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                        transition={{ duration: 0.55, ease: [0.23, 1, 0.32, 1] }}
                         className="section-title mb-5"
                     >
                         A preview of the product.
@@ -63,7 +63,7 @@ const InteractiveDemo = () => {
                         initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 22 }}
                         whileInView={{ opacity: 1, y: 0 }}
                         viewport={{ once: true, margin: '-60px' }}
-                        transition={{ duration: 0.55, delay: 0.07, ease: [0.16, 1, 0.3, 1] }}
+                        transition={{ duration: 0.55, delay: 0.07, ease: [0.23, 1, 0.32, 1] }}
                         className="section-sub mx-auto"
                     >
                         Sample dashboards styled like what Signal generates. Connect your own data to see it live.
@@ -74,7 +74,7 @@ const InteractiveDemo = () => {
                     initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 36 }}
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true, margin: '-60px' }}
-                    transition={{ duration: 0.7, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+                    transition={{ duration: 0.7, delay: 0.1, ease: [0.23, 1, 0.32, 1] }}
                     className="bezel shadow-[0_50px_120px_-40px_rgba(0,0,0,0.9)]"
                 >
                     <div className="bezel-core flex flex-col md:flex-row min-h-[540px]">
@@ -95,7 +95,7 @@ const InteractiveDemo = () => {
                                         aria-controls={`panel-${tab.id}`}
                                         id={`tab-${tab.id}`}
                                         onClick={() => setActiveTab(tab.id)}
-                                        className={`flex items-center gap-3 px-4 py-3.5 rounded-full text-sm font-medium transition-all duration-300 whitespace-nowrap focus:outline-none focus-visible:ring-2 ${
+                                        className={`flex items-center gap-3 px-4 py-3.5 rounded-full text-sm font-medium transition-[background-color,color,box-shadow] duration-200 whitespace-nowrap focus:outline-none focus-visible:ring-2 ${
                                             isActive ? 'text-white' : 'text-stone-500 hover:bg-white/[0.04] hover:text-stone-200'
                                         }`}
                                         style={{
@@ -120,8 +120,12 @@ const InteractiveDemo = () => {
                                     aria-labelledby={`tab-${activeTab}`}
                                     initial={{ opacity: 0, x: prefersReducedMotion ? 0 : 12 }}
                                     animate={{ opacity: 1, x: 0 }}
-                                    exit={{ opacity: 0, x: prefersReducedMotion ? 0 : -12 }}
-                                    transition={{ duration: 0.25, ease: 'easeOut' }}
+                                    exit={{
+                                        opacity: 0,
+                                        x: prefersReducedMotion ? 0 : -12,
+                                        transition: { duration: 0.15, ease: [0.23, 1, 0.32, 1] },
+                                    }}
+                                    transition={{ duration: 0.25, ease: [0.23, 1, 0.32, 1] }}
                                     className="h-full flex flex-col gap-6"
                                 >
                                     {/* KPI row */}
